@@ -1,0 +1,6 @@
+{
+  "name": "SEDUC-MA Cronograma Semanal",
+  "description": "Planejador semanal interativo de estudos para Professor de Matemática SEDUC-MA com arrastar e soltar, revisões espaçadas, cronômetro, estatísticas, backup automático e sincronização com Google Calendar.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
