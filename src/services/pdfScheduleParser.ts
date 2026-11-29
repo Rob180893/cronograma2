@@ -2,10 +2,30 @@ import * as pdfjsLib from 'pdfjs-dist';
 import { StudyCard, SubjectKey, SUBJECT_META, TaskKind } from '../types/schedule';
 import { addDaysIso, getDayIndexMonFirst, getMondayOfWeek } from '../utils/dateUtils';
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
-  import.meta.url
-).toString();
+function resolvePdfWorkerSrc(): string {
+  const inlineWorkerB64 =
+    typeof window !== 'undefined'
+      ? (window as Window & { __PDF_WORKER_B64__?: string }).__PDF_WORKER_B64__
+      : undefined;
+
+  if (inlineWorkerB64) {
+    try {
+      const binary = atob(inlineWorkerB64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'text/javascript' });
+      return URL.createObjectURL(blob);
+    } catch {
+      // fallback to module URL below
+    }
+  }
+
+  return new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+}
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = resolvePdfWorkerSrc();
 
 export interface RawExtractedTask {
   date: string;

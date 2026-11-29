@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & HTML
 
 on:
   workflow_dispatch:
@@ -23,10 +23,11 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Instalar dependências e gerar build web
+      - name: Instalar dependências e gerar build web e HTML único
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
+          node scripts/build-singlefile-html.mjs
 
       - name: Configurar Capacitor, ícone, safe-area e tela cheia Android
         run: |
@@ -229,3 +230,9 @@ jobs:
         with:
           name: seduc-ma-planner-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Enviar HTML único como artefato
+        uses: actions/upload-artifact@v4
+        with:
+          name: seduc-ma-planner-html
+          path: dist-html/seduc-ma-planner.html
