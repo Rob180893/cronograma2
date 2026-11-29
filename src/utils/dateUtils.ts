@@ -89,21 +89,50 @@ export function getMonthNamePt(dateStr: string): string {
 export const SCHEDULE_START_MONDAY = '2026-11-23'; // Week of 26/11/2026 (Thu)
 export const SCHEDULE_END_SUNDAY = '2027-04-04'; // Prova SEDUC-MA (Sun)
 
-export function getWeeksRange(extraDates: string[] = []): WeekInfo[] {
-  let minMonday = SCHEDULE_START_MONDAY;
-  let maxMonday = getMondayOfWeek(SCHEDULE_END_SUNDAY);
+export function getWeeksRange(
+  cardDates: string[] = [],
+  options?: { isDefaultTemplate?: boolean; anchorDate?: string }
+): WeekInfo[] {
+  const validDates = cardDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  const useDefaultBounds = Boolean(options?.isDefaultTemplate);
 
-  for (const d of extraDates) {
-    if (!d) continue;
-    const m = getMondayOfWeek(d);
-    if (m < minMonday) minMonday = m;
-    if (m > maxMonday) maxMonday = m;
+  let minMonday: string;
+  let maxMonday: string;
+
+  if (useDefaultBounds) {
+    minMonday = SCHEDULE_START_MONDAY;
+    maxMonday = getMondayOfWeek(SCHEDULE_END_SUNDAY);
+    for (const d of validDates) {
+      const m = getMondayOfWeek(d);
+      if (m < minMonday) minMonday = m;
+      if (m > maxMonday) maxMonday = m;
+    }
+  } else if (validDates.length > 0) {
+    let minDate = validDates[0];
+    let maxDate = validDates[0];
+    for (const d of validDates) {
+      if (d < minDate) minDate = d;
+      if (d > maxDate) maxDate = d;
+    }
+    minMonday = getMondayOfWeek(minDate);
+    maxMonday = getMondayOfWeek(maxDate);
+    const minSpanEnd = addDaysIso(minMonday, 11 * 7);
+    if (maxMonday < minSpanEnd) {
+      maxMonday = minSpanEnd;
+    }
+  } else {
+    const baseDate =
+      options?.anchorDate && /^\d{4}-\d{2}-\d{2}$/.test(options.anchorDate)
+        ? options.anchorDate
+        : getTodayIso();
+    minMonday = getMondayOfWeek(baseDate);
+    maxMonday = addDaysIso(minMonday, 15 * 7);
   }
 
   const weeks: WeekInfo[] = [];
   let cursor = minMonday;
   let idx = 1;
-  while (cursor <= maxMonday && idx <= 52) {
+  while (cursor <= maxMonday && idx <= 156) {
     const dates = getWeekDates(cursor);
     const sunday = dates[6];
     weeks.push({

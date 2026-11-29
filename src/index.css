@@ -20,6 +20,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+::selection {
+  background-color: rgba(14, 165, 233, 0.22);
+}
+
 /* Official Google Sign-In Material Button Styling */
 .gsi-material-button {
   -moz-user-select: none;

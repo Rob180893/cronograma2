@@ -9,34 +9,33 @@ import {
   ScheduleBackupPayload,
   SimuladoScore,
   StudyCard,
+  StudySchedule,
   StudySessionLog,
   SubjectKey,
 } from './types/schedule';
 import {
   addDaysIso,
   formatDateFull,
+  getDayIndexMonFirst,
   getMondayOfWeek,
   getTodayIso,
+  getWeekDates,
   getWeeksRange,
 } from './utils/dateUtils';
 import {
   buildBackupPayload,
   createAutoBackupSnapshot,
+  createBlankSchedule,
+  createDefaultSeducSchedule,
   DEFAULT_SCHEDULE_TITLE,
   downloadCsvFile,
   downloadJsonFile,
   loadAutoBackups,
-  loadCards,
   loadNotificationSettings,
-  loadScheduleTitle,
-  loadSessionLogs,
-  loadSimulados,
+  loadSchedulesState,
   loadTheme,
-  saveCards,
   saveNotificationSettings,
-  saveScheduleTitle,
-  saveSessionLogs,
-  saveSimulados,
+  saveSchedulesState,
   saveTheme,
 } from './services/storageBackup';
 import {
@@ -60,7 +59,11 @@ import { StudyTimer, TimerMode } from './components/StudyTimer';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { GoogleCalendarPanel } from './components/GoogleCalendarPanel';
 import { BackupModal } from './components/BackupModal';
+import { ScheduleManagerModal } from './components/ScheduleManagerModal';
+import { ImportPdfModal, PdfImportDestination } from './components/ImportPdfModal';
+import { CopyWeekModal } from './components/CopyWeekModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { enterImmersiveMode, exitImmersiveMode } from './utils/nativeFullscreen';
 
 function playTimerChime() {
   try {
@@ -88,11 +91,78 @@ function playTimerChime() {
 export default function App() {
   const todayIso = getTodayIso();
 
-  // Core Persistent State
-  const [scheduleTitle, setScheduleTitle] = useState<string>(() => loadScheduleTitle());
-  const [cards, setCards] = useState<StudyCard[]>(() => loadCards());
-  const [simulados, setSimulados] = useState<SimuladoScore[]>(() => loadSimulados());
-  const [sessionLogs, setSessionLogs] = useState<StudySessionLog[]>(() => loadSessionLogs());
+  // Core Multi-Schedule Persistent State
+  const [schedulesState, setSchedulesState] = useState<{
+    schedules: StudySchedule[];
+    activeScheduleId: string;
+  }>(() => loadSchedulesState());
+
+  const activeSchedule = useMemo(
+    () =>
+      schedulesState.schedules.find((s) => s.id === schedulesState.activeScheduleId) ||
+      schedulesState.schedules[0],
+    [schedulesState]
+  );
+
+  const scheduleTitle = activeSchedule.title;
+  const cards = activeSchedule.cards;
+  const simulados = activeSchedule.simulados;
+  const sessionLogs = activeSchedule.sessionLogs;
+
+  const updateActiveSchedule = useCallback(
+    (updater: (sched: StudySchedule) => StudySchedule) => {
+      setSchedulesState((prev) => ({
+        ...prev,
+        schedules: prev.schedules.map((s) =>
+          s.id === prev.activeScheduleId
+            ? { ...updater(s), updatedAt: new Date().toISOString() }
+            : s
+        ),
+      }));
+    },
+    []
+  );
+
+  const setScheduleTitle = useCallback(
+    (nextTitle: string) => {
+      updateActiveSchedule((s) => ({
+        ...s,
+        title: nextTitle.trim() || DEFAULT_SCHEDULE_TITLE,
+      }));
+    },
+    [updateActiveSchedule]
+  );
+
+  const setCards = useCallback(
+    (action: React.SetStateAction<StudyCard[]>) => {
+      updateActiveSchedule((s) => ({
+        ...s,
+        cards: typeof action === 'function' ? action(s.cards) : action,
+      }));
+    },
+    [updateActiveSchedule]
+  );
+
+  const setSimulados = useCallback(
+    (action: React.SetStateAction<SimuladoScore[]>) => {
+      updateActiveSchedule((s) => ({
+        ...s,
+        simulados: typeof action === 'function' ? action(s.simulados) : action,
+      }));
+    },
+    [updateActiveSchedule]
+  );
+
+  const setSessionLogs = useCallback(
+    (action: React.SetStateAction<StudySessionLog[]>) => {
+      updateActiveSchedule((s) => ({
+        ...s,
+        sessionLogs: typeof action === 'function' ? action(s.sessionLogs) : action,
+      }));
+    },
+    [updateActiveSchedule]
+  );
+
   const [theme, setTheme] = useState<'light' | 'dark'>(() => loadTheme());
   const [notifSettings, setNotifSettings] = useState<NotificationSettings>(() =>
     loadNotificationSettings()
@@ -109,12 +179,24 @@ export default function App() {
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
 
   const weeks = useMemo(() => {
-    const extraDates = cards.map((c) => c.date);
-    return getWeeksRange(extraDates);
-  }, [cards]);
+    return getWeeksRange(
+      cards.map((c) => c.date),
+      {
+        isDefaultTemplate: activeSchedule.isDefaultTemplate,
+        anchorDate: activeSchedule.anchorDate,
+      }
+    );
+  }, [cards, activeSchedule.isDefaultTemplate, activeSchedule.anchorDate]);
 
   const [selectedWeekIndex, setSelectedWeekIndex] = useState<number>(() => {
-    const initialWeeks = getWeeksRange();
+    const initialState = loadSchedulesState();
+    const first =
+      initialState.schedules.find((s) => s.id === initialState.activeScheduleId) ||
+      initialState.schedules[0];
+    const initialWeeks = getWeeksRange(
+      first.cards.map((c) => c.date),
+      { isDefaultTemplate: first.isDefaultTemplate, anchorDate: first.anchorDate }
+    );
     const todayMonday = getMondayOfWeek(getTodayIso());
     const idx = initialWeeks.findIndex((w) => w.monday === todayMonday);
     return idx >= 0 ? idx : 0;
@@ -131,6 +213,11 @@ export default function App() {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [scheduleManagerOpen, setScheduleManagerOpen] = useState(false);
+  const [importPdfOpen, setImportPdfOpen] = useState(false);
+  const [importPdfDestination, setImportPdfDestination] =
+    useState<PdfImportDestination>('new');
+  const [copyWeekOpen, setCopyWeekOpen] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -155,24 +242,11 @@ export default function App() {
     saveTheme(theme);
   }, [theme]);
 
-  // Persist schedule title & sync browser tab title
+  // Persist schedule list, active selection, & browser tab title
   useEffect(() => {
-    saveScheduleTitle(scheduleTitle);
+    saveSchedulesState(schedulesState.schedules, schedulesState.activeScheduleId);
     document.title = scheduleTitle;
-  }, [scheduleTitle]);
-
-  // Persist primary state
-  useEffect(() => {
-    saveCards(cards);
-  }, [cards]);
-
-  useEffect(() => {
-    saveSimulados(simulados);
-  }, [simulados]);
-
-  useEffect(() => {
-    saveSessionLogs(sessionLogs);
-  }, [sessionLogs]);
+  }, [schedulesState, scheduleTitle]);
 
   useEffect(() => {
     saveNotificationSettings(notifSettings);
@@ -184,14 +258,30 @@ export default function App() {
 
   const runAutoBackup = useCallback(
     (reason: string) => {
-      const payload = buildBackupPayload(cards, simulados, sessionLogs, theme, scheduleTitle);
+      const payload = buildBackupPayload(
+        cards,
+        simulados,
+        sessionLogs,
+        theme,
+        scheduleTitle,
+        schedulesState.schedules,
+        schedulesState.activeScheduleId
+      );
       const next = createAutoBackupSnapshot(payload, reason);
       setAutoBackups(next);
       if (next[0]) {
         setLastAutoBackupTime(next[0].createdAt);
       }
     },
-    [cards, simulados, sessionLogs, theme, scheduleTitle]
+    [
+      cards,
+      simulados,
+      sessionLogs,
+      theme,
+      scheduleTitle,
+      schedulesState.schedules,
+      schedulesState.activeScheduleId,
+    ]
   );
 
   useEffect(() => {
@@ -253,6 +343,22 @@ export default function App() {
     }, 1000);
     return () => window.clearInterval(interval);
   }, [timerRunning, timerMode, targetSeconds, showToast]);
+
+  const isTimerFullscreen = timerRunning && timerOpen;
+
+  useEffect(() => {
+    if (isTimerFullscreen) {
+      enterImmersiveMode();
+    } else {
+      exitImmersiveMode();
+    }
+  }, [isTimerFullscreen]);
+
+  useEffect(() => {
+    return () => {
+      exitImmersiveMode();
+    };
+  }, []);
 
   const handleSaveTimerSession = () => {
     if (elapsedSeconds < 5) return;
@@ -319,6 +425,7 @@ export default function App() {
 
   const fireAutomaticNotification = useCallback(() => {
     if (!notifSettings.enabled) return;
+    if (timerRunning) return;
     if (activeReminderCount === 0) return;
 
     if (
@@ -334,6 +441,7 @@ export default function App() {
   }, [
     notifSettings.enabled,
     notifSettings.browserNotifications,
+    timerRunning,
     activeReminderCount,
     todayPendingCards.length,
     overdueCards.length,
@@ -618,16 +726,50 @@ export default function App() {
     );
   };
 
-  const handleMoveToDate = (id: string, targetDate: string) => {
+  const handleMoveToDate = (id: string, targetDate: string, targetIndex?: number) => {
+    const movingCard = cards.find((c) => c.id === id);
+    if (!movingCard) return;
+    const sourceDate = movingCard.date;
+
     setCards((prev) => {
-      const targetMaxOrder = prev
-        .filter((c) => c.date === targetDate)
-        .reduce((max, c) => Math.max(max, c.order), -1);
-      return prev.map((c) =>
-        c.id === id ? { ...c, date: targetDate, order: targetMaxOrder + 1 } : c
-      );
+      const targetCard = prev.find((c) => c.id === id);
+      if (!targetCard) return prev;
+
+      const targetList = prev
+        .filter((c) => c.date === targetDate && c.id !== id)
+        .sort((a, b) => a.order - b.order);
+
+      const insertAt =
+        typeof targetIndex === 'number'
+          ? Math.max(0, Math.min(targetIndex, targetList.length))
+          : targetList.length;
+
+      const updatedTargetList = [...targetList];
+      updatedTargetList.splice(insertAt, 0, { ...targetCard, date: targetDate });
+
+      const orderMap = new Map<string, { date: string; order: number }>();
+      updatedTargetList.forEach((c, idx) => {
+        orderMap.set(c.id, { date: targetDate, order: idx });
+      });
+
+      if (sourceDate !== targetDate) {
+        const sourceList = prev
+          .filter((c) => c.date === sourceDate && c.id !== id)
+          .sort((a, b) => a.order - b.order);
+        sourceList.forEach((c, idx) => {
+          orderMap.set(c.id, { date: sourceDate, order: idx });
+        });
+      }
+
+      return prev.map((c) => {
+        const nextPos = orderMap.get(c.id);
+        return nextPos ? { ...c, date: nextPos.date, order: nextPos.order } : c;
+      });
     });
-    showToast(`Cartão movido para ${formatDateFull(targetDate)}.`);
+
+    if (sourceDate !== targetDate) {
+      showToast(`Cartão movido para ${formatDateFull(targetDate)}.`);
+    }
   };
 
   const handleSaveTaskModal = (
@@ -690,7 +832,10 @@ export default function App() {
 
       // Jump to the week of the newly created card if needed
       const monday = getMondayOfWeek(cardData.date);
-      const allWeeks = getWeeksRange([...cards.map((c) => c.date), cardData.date]);
+      const allWeeks = getWeeksRange([...cards.map((c) => c.date), cardData.date], {
+        isDefaultTemplate: activeSchedule.isDefaultTemplate,
+        anchorDate: activeSchedule.anchorDate,
+      });
       const idx = allWeeks.findIndex((w) => w.monday === monday);
       if (idx >= 0) setSelectedWeekIndex(idx);
 
@@ -713,21 +858,254 @@ export default function App() {
     }
   };
 
+  const selectBestWeekForSchedule = useCallback(
+    (sched: StudySchedule) => {
+      const schedWeeks = getWeeksRange(
+        sched.cards.map((c) => c.date),
+        { isDefaultTemplate: sched.isDefaultTemplate, anchorDate: sched.anchorDate }
+      );
+      const todayMon = getMondayOfWeek(todayIso);
+      const todayIdx = schedWeeks.findIndex((w) => w.monday === todayMon);
+      setSelectedWeekIndex(todayIdx >= 0 ? todayIdx : 0);
+      setActiveView('schedule');
+      setSearchQuery('');
+      setSubjectFilter('all');
+      setKindFilter('all');
+      setLinkedTimerCardId(null);
+      setTimerRunning(false);
+    },
+    [todayIso]
+  );
+
+  const handleSelectSchedule = (id: string) => {
+    const target = schedulesState.schedules.find((s) => s.id === id);
+    if (!target) return;
+    setSchedulesState((prev) => ({ ...prev, activeScheduleId: id }));
+    selectBestWeekForSchedule(target);
+    showToast(`Cronograma “${target.title}” aberto.`);
+  };
+
+  const handleCreateBlankSchedule = (title: string, anchorDate: string) => {
+    const nextSched = createBlankSchedule(title, anchorDate);
+    setSchedulesState((prev) => ({
+      schedules: [...prev.schedules, nextSched],
+      activeScheduleId: nextSched.id,
+    }));
+    selectBestWeekForSchedule(nextSched);
+    showToast(`Novo cronograma “${nextSched.title}” criado.`);
+  };
+
+  const handleCreateFromDefault = (title: string) => {
+    const nextSched = createDefaultSeducSchedule(title);
+    setSchedulesState((prev) => ({
+      schedules: [...prev.schedules, nextSched],
+      activeScheduleId: nextSched.id,
+    }));
+    selectBestWeekForSchedule(nextSched);
+    showToast(`Novo cronograma “${nextSched.title}” criado.`);
+  };
+
+  const handleDuplicateSchedule = (id: string) => {
+    const source = schedulesState.schedules.find((s) => s.id === id);
+    if (!source) return;
+    const now = new Date().toISOString();
+    const copy: StudySchedule = {
+      ...source,
+      id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: `${source.title} (Cópia)`,
+      createdAt: now,
+      updatedAt: now,
+      cards: source.cards.map((c) => ({ ...c, googleEventId: undefined })),
+      simulados: source.simulados.map((sim) => ({ ...sim })),
+      sessionLogs: source.sessionLogs.map((l) => ({ ...l })),
+    };
+    setSchedulesState((prev) => ({
+      schedules: [...prev.schedules, copy],
+      activeScheduleId: copy.id,
+    }));
+    selectBestWeekForSchedule(copy);
+    showToast(`Cópia “${copy.title}” criada.`);
+  };
+
+  const handleRenameSchedule = (id: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setSchedulesState((prev) => ({
+      ...prev,
+      schedules: prev.schedules.map((s) =>
+        s.id === id ? { ...s, title: trimmed, updatedAt: new Date().toISOString() } : s
+      ),
+    }));
+    showToast('Nome do cronograma atualizado.');
+  };
+
+  const handleDeleteSchedule = (id: string) => {
+    if (schedulesState.schedules.length <= 1) return;
+    const target = schedulesState.schedules.find((s) => s.id === id);
+    const remaining = schedulesState.schedules.filter((s) => s.id !== id);
+    const nextActive =
+      schedulesState.activeScheduleId === id ? remaining[0] : activeSchedule;
+    setSchedulesState({
+      schedules: remaining,
+      activeScheduleId: nextActive.id,
+    });
+    if (schedulesState.activeScheduleId === id) {
+      selectBestWeekForSchedule(nextActive);
+    }
+    if (target) {
+      showToast(`Cronograma “${target.title}” excluído.`);
+    }
+  };
+
+  const handleConfirmPdfImport = (payload: {
+    destination: PdfImportDestination;
+    scheduleTitle: string;
+    cards: StudyCard[];
+  }) => {
+    if (payload.destination === 'new') {
+      const now = new Date().toISOString();
+      const sortedDates = [...payload.cards].map((c) => c.date).sort();
+      const newSchedule: StudySchedule = {
+        id: `sched-pdf-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title: payload.scheduleTitle,
+        anchorDate: sortedDates[0] || todayIso,
+        isDefaultTemplate: false,
+        createdAt: now,
+        updatedAt: now,
+        cards: payload.cards,
+        simulados: [],
+        sessionLogs: [],
+      };
+      setSchedulesState((prev) => ({
+        schedules: [...prev.schedules, newSchedule],
+        activeScheduleId: newSchedule.id,
+      }));
+      selectBestWeekForSchedule(newSchedule);
+      showToast(
+        `Cronograma “${newSchedule.title}” criado com ${payload.cards.length} tarefa(s).`
+      );
+    } else {
+      const maxOrderByDate: Record<string, number> = {};
+      cards.forEach((c) => {
+        maxOrderByDate[c.date] = Math.max(maxOrderByDate[c.date] ?? -1, c.order);
+      });
+      const mergedIncoming = payload.cards.map((c) => {
+        const nextOrd = (maxOrderByDate[c.date] ?? -1) + 1;
+        maxOrderByDate[c.date] = nextOrd;
+        return { ...c, order: nextOrd };
+      });
+      setCards((prev) => [...prev, ...mergedIncoming]);
+      const firstDate = [...payload.cards].map((c) => c.date).sort()[0];
+      if (firstDate) {
+        const schedWeeks = getWeeksRange(
+          [...cards.map((c) => c.date), ...payload.cards.map((c) => c.date)],
+          { isDefaultTemplate: activeSchedule.isDefaultTemplate, anchorDate: activeSchedule.anchorDate }
+        );
+        const idx = schedWeeks.findIndex((w) => w.monday === getMondayOfWeek(firstDate));
+        if (idx >= 0) setSelectedWeekIndex(idx);
+      }
+      showToast(`${payload.cards.length} tarefa(s) adicionada(s) ao cronograma.`);
+    }
+  };
+
+  const handleConfirmCopyWeek = (payload: {
+    targetMondays: string[];
+    replaceExisting: boolean;
+    resetProgress: boolean;
+  }) => {
+    if (!currentWeek || currentWeekCards.length === 0 || payload.targetMondays.length === 0) {
+      return;
+    }
+
+    const sortedSource = [...currentWeekCards].sort(
+      (a, b) => a.date.localeCompare(b.date) || a.order - b.order
+    );
+
+    const targetDatesSet = new Set<string>();
+    payload.targetMondays.forEach((m) => {
+      getWeekDates(m).forEach((d) => targetDatesSet.add(d));
+    });
+
+    const baseCards = payload.replaceExisting
+      ? cards.filter((c) => !targetDatesSet.has(c.date))
+      : [...cards];
+
+    const maxOrderByDate: Record<string, number> = {};
+    baseCards.forEach((c) => {
+      maxOrderByDate[c.date] = Math.max(maxOrderByDate[c.date] ?? -1, c.order);
+    });
+
+    const stamp = Date.now();
+    const clonedCards: StudyCard[] = [];
+
+    payload.targetMondays.forEach((targetMonday, weekIdx) => {
+      sortedSource.forEach((src, cardIdx) => {
+        const dayOffset = getDayIndexMonFirst(src.date);
+        const destDate = addDaysIso(targetMonday, dayOffset);
+        const nextOrder = (maxOrderByDate[destDate] ?? -1) + 1;
+        maxOrderByDate[destDate] = nextOrder;
+
+        clonedCards.push({
+          ...src,
+          id: `copy-${stamp}-${weekIdx}-${cardIdx}-${Math.random().toString(36).slice(2, 6)}`,
+          date: destDate,
+          order: nextOrder,
+          googleEventId: undefined,
+          ...(payload.resetProgress
+            ? {
+                completed: false,
+                videoDone: false,
+                pdfDone: false,
+                questionsDone: false,
+                questionsTotal: undefined,
+                questionsCorrect: undefined,
+                trackedSeconds: 0,
+              }
+            : {}),
+        });
+      });
+    });
+
+    setCards([...baseCards, ...clonedCards]);
+    showToast(
+      `${clonedCards.length} atividade(s) copiada(s) para ${payload.targetMondays.length} ${
+        payload.targetMondays.length === 1 ? 'semana' : 'semanas'
+      }.`
+    );
+  };
+
   const handleRestoreBackup = (payload: ScheduleBackupPayload) => {
-    setCards(payload.cards);
-    setSimulados(payload.simulados);
-    setSessionLogs(payload.sessionLogs);
+    if (Array.isArray(payload.schedules) && payload.schedules.length > 0) {
+      const nextActiveId = payload.schedules.some((s) => s.id === payload.activeScheduleId)
+        ? (payload.activeScheduleId as string)
+        : payload.schedules[0].id;
+      setSchedulesState({
+        schedules: payload.schedules,
+        activeScheduleId: nextActiveId,
+      });
+    } else {
+      updateActiveSchedule((s) => ({
+        ...s,
+        title: payload.scheduleTitle || s.title,
+        cards: payload.cards,
+        simulados: payload.simulados,
+        sessionLogs: payload.sessionLogs,
+      }));
+    }
     if (payload.theme) setTheme(payload.theme);
-    if (payload.scheduleTitle) setScheduleTitle(payload.scheduleTitle);
     showToast('Backup restaurado com sucesso.');
   };
 
   const handleResetToDefault = () => {
     const fresh = createInitialScheduleCards();
-    setScheduleTitle(DEFAULT_SCHEDULE_TITLE);
-    setCards(fresh);
-    setSimulados([]);
-    setSessionLogs([]);
+    updateActiveSchedule((s) => ({
+      ...s,
+      title: DEFAULT_SCHEDULE_TITLE,
+      isDefaultTemplate: true,
+      cards: fresh,
+      simulados: [],
+      sessionLogs: [],
+    }));
     setSelectedWeekIndex(0);
     showToast('Cronograma restaurado para o padrão original SEDUC-MA.');
   };
@@ -746,13 +1124,15 @@ export default function App() {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="min-h-screen bg-[#F4F8FD] bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.09),_transparent_55%)] text-slate-900 dark:bg-[#0B1120] dark:bg-[radial-gradient(ellipse_at_top,_rgba(56,189,248,0.08),_transparent_55%)] dark:text-slate-100">
       <TopBar
         scheduleTitle={scheduleTitle}
+        schedulesCount={schedulesState.schedules.length}
         onUpdateScheduleTitle={(nextTitle) => {
           setScheduleTitle(nextTitle);
           showToast('Nome do cronograma atualizado.');
         }}
+        onOpenSchedules={() => setScheduleManagerOpen(true)}
         activeView={activeView}
         onSelectView={setActiveView}
         onOpenCalendar={() => setCalendarOpen(true)}
@@ -765,10 +1145,12 @@ export default function App() {
       />
 
       <WorkspaceToolbar
+        scheduleTitle={scheduleTitle}
         weeks={weeks}
         selectedWeekIndex={selectedWeekIndex}
         onSelectWeekIndex={setSelectedWeekIndex}
         onJumpToToday={() => handleJumpToDate(todayIso)}
+        onOpenCopyWeek={() => setCopyWeekOpen(true)}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         subjectFilter={subjectFilter}
@@ -864,6 +1246,7 @@ export default function App() {
               setElapsedSeconds(0);
               setTimerRunning(true);
               setTimerOpen(true);
+              enterImmersiveMode();
             }}
           />
         ) : (
@@ -926,10 +1309,21 @@ export default function App() {
         linkedCard={linkedTimerCard}
         availableCards={currentWeekCards.filter((c) => c.kind !== 'folga')}
         onSelectCard={setLinkedTimerCardId}
-        onToggleRun={() => setTimerRunning((r) => !r)}
+        onToggleRun={() => {
+          setTimerRunning((r) => {
+            const next = !r;
+            if (next) {
+              enterImmersiveMode();
+            } else {
+              exitImmersiveMode();
+            }
+            return next;
+          });
+        }}
         onReset={() => {
           setTimerRunning(false);
           setElapsedSeconds(0);
+          exitImmersiveMode();
         }}
         onSaveSession={handleSaveTimerSession}
       />
@@ -984,14 +1378,20 @@ export default function App() {
             simulados,
             sessionLogs,
             theme,
-            scheduleTitle
+            scheduleTitle,
+            schedulesState.schedules,
+            schedulesState.activeScheduleId
           );
           downloadJsonFile(payload);
           showToast('Backup JSON exportado.');
         }}
         onExportCsv={() => {
-          downloadCsvFile(cards);
+          downloadCsvFile(cards, scheduleTitle);
           showToast('Planilha CSV exportada.');
+        }}
+        onOpenImportPdf={() => {
+          setImportPdfDestination('new');
+          setImportPdfOpen(true);
         }}
         onCreateManualSnapshot={() => {
           runAutoBackup('Ponto de restauração manual');
@@ -1001,10 +1401,45 @@ export default function App() {
         onResetToDefault={handleResetToDefault}
       />
 
-      <OfflineIndicator />
+      <ScheduleManagerModal
+        isOpen={scheduleManagerOpen}
+        schedules={schedulesState.schedules}
+        activeScheduleId={schedulesState.activeScheduleId}
+        onClose={() => setScheduleManagerOpen(false)}
+        onSelectSchedule={handleSelectSchedule}
+        onCreateBlankSchedule={handleCreateBlankSchedule}
+        onCreateFromDefault={handleCreateFromDefault}
+        onOpenImportPdfNew={() => {
+          setImportPdfDestination('new');
+          setImportPdfOpen(true);
+        }}
+        onDuplicateSchedule={handleDuplicateSchedule}
+        onRenameSchedule={handleRenameSchedule}
+        onDeleteSchedule={handleDeleteSchedule}
+      />
+
+      <ImportPdfModal
+        isOpen={importPdfOpen}
+        defaultDestination={importPdfDestination}
+        currentScheduleTitle={scheduleTitle}
+        onClose={() => setImportPdfOpen(false)}
+        onConfirmImport={handleConfirmPdfImport}
+      />
+
+      <CopyWeekModal
+        isOpen={copyWeekOpen}
+        sourceWeek={currentWeek}
+        sourceCards={currentWeekCards}
+        weeks={weeks}
+        allCards={cards}
+        onClose={() => setCopyWeekOpen(false)}
+        onConfirmCopy={handleConfirmCopyWeek}
+      />
+
+      {!isTimerFullscreen && <OfflineIndicator />}
 
       {/* Toast Notification */}
-      {toastMessage && (
+      {toastMessage && !isTimerFullscreen && (
         <div
           role="status"
           aria-live="polite"

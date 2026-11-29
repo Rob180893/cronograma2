@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   Download,
   FileSpreadsheet,
+  FileText,
   History,
   RotateCcw,
   Save,
@@ -18,6 +19,7 @@ interface BackupModalProps {
   lastAutoBackupTime: string | null;
   onExportJson: () => void;
   onExportCsv: () => void;
+  onOpenImportPdf: () => void;
   onCreateManualSnapshot: () => void;
   onRestoreBackup: (payload: ScheduleBackupPayload) => void;
   onResetToDefault: () => void;
@@ -30,6 +32,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   lastAutoBackupTime,
   onExportJson,
   onExportCsv,
+  onOpenImportPdf,
   onCreateManualSnapshot,
   onRestoreBackup,
   onResetToDefault,
@@ -85,7 +88,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
           {/* Export / Import Actions */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <button
               type="button"
               onClick={onExportJson}
@@ -107,11 +110,24 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
+              className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+            >
+              <Upload className="h-4 w-4 text-slate-600 dark:text-slate-300" />
+              <span>Importar Backup (.json)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenImportPdf();
+              }}
               className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 cursor-pointer"
             >
-              <Upload className="h-4 w-4" />
-              <span>Importar (.json)</span>
+              <FileText className="h-4 w-4" />
+              <span>Importar Cronograma (PDF)</span>
             </button>
+
             <input
               ref={fileInputRef}
               type="file"

@@ -32,6 +32,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 }) => {
   const [date, setDate] = useState(initialDate);
   const [subject, setSubject] = useState<SubjectKey>('especificos');
+  const [customSubjectLabel, setCustomSubjectLabel] = useState('');
   const [kind, setKind] = useState<TaskKind>('custom');
   const [title, setTitle] = useState('');
   const [materialPdf, setMaterialPdf] = useState('');
@@ -51,6 +52,12 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     if (editingCard) {
       setDate(editingCard.date);
       setSubject(editingCard.subject);
+      setCustomSubjectLabel(
+        (editingCard.subject === 'personalizada' || editingCard.subject === 'especificos') &&
+          editingCard.subjectLabel !== SUBJECT_META[editingCard.subject].label
+          ? editingCard.subjectLabel
+          : ''
+      );
       setKind(editingCard.kind);
       setTitle(editingCard.title);
       setMaterialPdf(editingCard.materialPdf || '');
@@ -66,6 +73,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     } else {
       setDate(initialDate);
       setSubject('especificos');
+      setCustomSubjectLabel('');
       setKind('custom');
       setTitle('');
       setMaterialPdf('');
@@ -115,7 +123,10 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       id: editingCard?.id,
       date,
       subject,
-      subjectLabel: SUBJECT_META[subject].label,
+      subjectLabel:
+        (subject === 'personalizada' || subject === 'especificos') && customSubjectLabel.trim()
+          ? customSubjectLabel.trim()
+          : SUBJECT_META[subject].label,
       kind,
       kindLabel,
       title: trimmed,
@@ -146,7 +157,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       aria-labelledby="task-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-2 sm:p-4 backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 sm:px-5 sm:py-4 dark:border-slate-800">
           <h2
             id="task-modal-title"
@@ -276,6 +287,32 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             </div>
           </div>
 
+          {(subject === 'personalizada' || subject === 'especificos') && (
+            <div>
+              <label
+                htmlFor="task-custom-subject"
+                className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                {subject === 'especificos'
+                  ? 'Nome específico da disciplina (opcional)'
+                  : 'Nome da disciplina personalizada (opcional)'}
+              </label>
+              <input
+                id="task-custom-subject"
+                type="text"
+                value={customSubjectLabel}
+                onChange={(e) => setCustomSubjectLabel(e.target.value)}
+                placeholder={
+                  subject === 'especificos'
+                    ? 'Ex.: História, Matemática, Conhecimentos Específicos...'
+                    : 'Ex.: Direito Constitucional, Física, Biologia...'
+                }
+                maxLength={120}
+                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              />
+            </div>
+          )}
+
           <div>
             <label
               htmlFor="task-title"
@@ -283,17 +320,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
             >
               Conteúdo / Título da tarefa (opcional)
             </label>
-            <input
+            <textarea
               id="task-title"
-              type="text"
+              rows={2}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ex.: Resolução de 20 questões de Geometria Analítica"
-              className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+              className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm leading-snug text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="space-y-3">
             <div>
               <label
                 htmlFor="task-pdf"
@@ -301,13 +338,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               >
                 Referência de PDF (opcional)
               </label>
-              <input
+              <textarea
                 id="task-pdf"
-                type="text"
+                rows={2}
                 value={materialPdf}
                 onChange={(e) => setMaterialPdf(e.target.value)}
                 placeholder="Ex.: Apostila Cap. 4"
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
 
@@ -318,13 +355,13 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               >
                 Referência de Vídeo (opcional)
               </label>
-              <input
+              <textarea
                 id="task-video"
-                type="text"
+                rows={2}
                 value={materialVideo}
                 onChange={(e) => setMaterialVideo(e.target.value)}
                 placeholder="Ex.: Aula 12"
-                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs leading-relaxed text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               />
             </div>
           </div>

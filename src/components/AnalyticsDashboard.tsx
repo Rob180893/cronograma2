@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Trash2 } from 'lucide-react';
+import { Award, CheckCircle2, Clock, Plus, Target, Trash2 } from 'lucide-react';
 import {
   SimuladoScore,
   StudyCard,
@@ -70,8 +70,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         ? Math.round((questionsCorrectTotal / questionsAnsweredTotal) * 100)
         : null;
 
-    const bySubject = (Object.keys(SUBJECT_META) as SubjectKey[])
-      .filter((k) => k !== 'folga')
+    const fixedSubjectRows = (Object.keys(SUBJECT_META) as SubjectKey[])
+      .filter((k) => k !== 'folga' && k !== 'personalizada')
       .map((key) => {
         const list = actionableCards.filter((c) => c.subject === key);
         const done = list.filter((c) => c.completed).length;
@@ -83,9 +83,22 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         );
         const qWrong = Math.max(0, qTotal - qCorrect);
         const qPct = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null;
+        const customLabels = Array.from(
+          new Set(
+            list
+              .map((c) => c.subjectLabel?.trim())
+              .filter((lbl): lbl is string => Boolean(lbl) && lbl !== SUBJECT_META[key].label)
+          )
+        );
+        const rowLabel =
+          key === 'especificos' && customLabels.length > 0
+            ? customLabels.length === 1
+              ? customLabels[0]
+              : `${SUBJECT_META[key].label} (${customLabels.join(' / ')})`
+            : SUBJECT_META[key].label;
         return {
-          key,
-          label: SUBJECT_META[key].label,
+          key: key as string,
+          label: rowLabel,
           textClass: SUBJECT_META[key].textClass,
           dotClass: SUBJECT_META[key].dotClass,
           total: list.length,
@@ -99,6 +112,44 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         };
       })
       .filter((row) => row.total > 0);
+
+    const customGroups = new Map<string, StudyCard[]>();
+    actionableCards
+      .filter((c) => c.subject === 'personalizada')
+      .forEach((c) => {
+        const label = (c.subjectLabel || SUBJECT_META.personalizada.label).trim();
+        const list = customGroups.get(label) || [];
+        list.push(c);
+        customGroups.set(label, list);
+      });
+
+    const customRows = Array.from(customGroups.entries()).map(([label, list]) => {
+      const done = list.filter((c) => c.completed).length;
+      const secs = list.reduce((s, c) => s + (c.trackedSeconds || 0), 0);
+      const qTotal = list.reduce((s, c) => s + (c.questionsTotal || 0), 0);
+      const qCorrect = list.reduce(
+        (s, c) => s + Math.min(c.questionsTotal || 0, c.questionsCorrect || 0),
+        0
+      );
+      const qWrong = Math.max(0, qTotal - qCorrect);
+      const qPct = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null;
+      return {
+        key: `custom-${label}`,
+        label,
+        textClass: SUBJECT_META.personalizada.textClass,
+        dotClass: SUBJECT_META.personalizada.dotClass,
+        total: list.length,
+        done,
+        pct: list.length > 0 ? Math.round((done / list.length) * 100) : 0,
+        seconds: secs,
+        qTotal,
+        qCorrect,
+        qWrong,
+        qPct,
+      };
+    });
+
+    const bySubject = [...fixedSubjectRows, ...customRows];
 
     const byKind = REVISION_ORDER.map(({ kind, label }) => {
       const list = actionableCards.filter((c) => c.kind === kind);
@@ -172,9 +223,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
     <div className="mx-auto max-w-[1440px] space-y-6 px-4 py-6 sm:px-6">
       {/* 4-column KPI strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Conclusão Geral
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Conclusão Geral
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-sky-50 text-sky-600 dark:bg-sky-950/60 dark:text-sky-400">
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-white">
@@ -184,9 +240,9 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               {metrics.completed}/{metrics.total} atividades
             </span>
           </div>
-          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+          <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
             <div
-              className="h-full bg-blue-600 dark:bg-blue-500 transition-all"
+              className="h-full rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 transition-all"
               style={{ width: `${metrics.completionPct}%` }}
             />
           </div>
@@ -197,9 +253,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Tempo Focado Registrado
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Tempo Focado Registrado
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+              <Clock className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-white">
@@ -214,9 +275,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </p>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Questões (Todas as Matérias)
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Questões (Todas as Matérias)
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400">
+              <Target className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-white">
@@ -227,14 +293,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </span>
           </div>
           <div
-            className={`mt-3 h-1.5 w-full overflow-hidden rounded-full ${
+            className={`mt-3 h-2 w-full overflow-hidden rounded-full ${
               metrics.questionsAnsweredTotal > 0
                 ? 'bg-rose-200 dark:bg-rose-950/70'
                 : 'bg-slate-100 dark:bg-slate-800'
             }`}
           >
             <div
-              className="h-full bg-emerald-600 dark:bg-emerald-500 transition-all"
+              className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-500 transition-all"
               style={{ width: `${metrics.questionsAccuracyPct ?? 0}%` }}
             />
           </div>
@@ -249,9 +315,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </div>
         </div>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Média nos Simulados
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Média nos Simulados
+            </span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-950/60 dark:text-violet-400">
+              <Award className="h-4 w-4" aria-hidden="true" />
+            </span>
           </div>
           <div className="mt-2 flex items-baseline justify-between">
             <span className="font-mono-tabular text-2xl font-bold text-slate-900 dark:text-white">
@@ -269,7 +340,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
       {/* Middle Section: Subject Performance Table & Revision Cadence */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
             Desempenho por Disciplina
           </h2>
@@ -374,7 +445,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </div>
         </section>
 
-        <section className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
             Ciclo de Revisões Espaçadas
           </h2>
@@ -395,7 +466,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 </div>
                 <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
                   <div
-                    className="h-full bg-blue-600 dark:bg-blue-500 transition-all"
+                    className="h-full rounded-full bg-gradient-to-r from-sky-400 to-indigo-500 transition-all"
                     style={{ width: `${item.pct}%` }}
                   />
                 </div>
@@ -408,7 +479,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       {/* Bottom Section: Simulados Evolution + Study Sessions History */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         {/* Simulado Score Tracker */}
-        <section className="lg:col-span-7 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="lg:col-span-7 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <div>
               <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
@@ -422,13 +493,19 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
 
           {/* SVG Line Chart */}
           {metrics.sortedSimulados.length > 0 ? (
-            <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="mt-4 rounded-xl border border-sky-100 bg-sky-50/40 p-3 dark:border-slate-800 dark:bg-slate-950/40">
               <svg
                 viewBox="0 0 600 170"
                 className="h-40 w-full overflow-visible"
                 role="img"
                 aria-label="Gráfico de evolução da porcentagem de acertos nos simulados"
               >
+                <defs>
+                  <linearGradient id="simAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor="#0ea5e9" stopOpacity="0.25" />
+                    <stop offset="100%" stopColor="#0ea5e9" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
                 {[0, 25, 50, 75, 100].map((tick) => {
                   const y = 140 - (tick / 100) * 120;
                   return (
@@ -455,26 +532,44 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                 })}
 
                 {metrics.sortedSimulados.length > 1 && (
-                  <polyline
-                    fill="none"
-                    stroke="#2563eb"
-                    strokeWidth={2.5}
-                    strokeLinejoin="round"
-                    strokeLinecap="round"
-                    points={metrics.sortedSimulados
-                      .map((s, idx) => {
-                        const x =
-                          50 +
-                          (idx / Math.max(1, metrics.sortedSimulados.length - 1)) * 520;
-                        const pct =
-                          s.totalQuestions > 0
-                            ? (s.correctAnswers / s.totalQuestions) * 100
-                            : 0;
-                        const y = 140 - (pct / 100) * 120;
-                        return `${x},${y}`;
-                      })
-                      .join(' ')}
-                  />
+                  <>
+                    <polygon
+                      fill="url(#simAreaGrad)"
+                      points={`50,140 ${metrics.sortedSimulados
+                        .map((s, idx) => {
+                          const x =
+                            50 +
+                            (idx / Math.max(1, metrics.sortedSimulados.length - 1)) * 520;
+                          const pct =
+                            s.totalQuestions > 0
+                              ? (s.correctAnswers / s.totalQuestions) * 100
+                              : 0;
+                          const y = 140 - (pct / 100) * 120;
+                          return `${x},${y}`;
+                        })
+                        .join(' ')} 570,140`}
+                    />
+                    <polyline
+                      fill="none"
+                      stroke="#0284c7"
+                      strokeWidth={2.5}
+                      strokeLinejoin="round"
+                      strokeLinecap="round"
+                      points={metrics.sortedSimulados
+                        .map((s, idx) => {
+                          const x =
+                            50 +
+                            (idx / Math.max(1, metrics.sortedSimulados.length - 1)) * 520;
+                          const pct =
+                            s.totalQuestions > 0
+                              ? (s.correctAnswers / s.totalQuestions) * 100
+                              : 0;
+                          const y = 140 - (pct / 100) * 120;
+                          return `${x},${y}`;
+                        })
+                        .join(' ')}
+                    />
+                  </>
                 )}
 
                 {metrics.sortedSimulados.map((s, idx) => {
@@ -492,8 +587,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
                       <circle
                         cx={x}
                         cy={y}
-                        r={4.5}
-                        className="fill-blue-600 stroke-white dark:fill-blue-400 dark:stroke-slate-900"
+                        r={5}
+                        className="fill-sky-500 stroke-white dark:fill-sky-400 dark:stroke-slate-900"
                         strokeWidth={2}
                       />
                       <text
@@ -629,7 +724,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
         </section>
 
         {/* Recent Study Sessions */}
-        <section className="lg:col-span-5 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <section className="lg:col-span-5 rounded-2xl border border-slate-200/90 bg-white p-5 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
             Histórico de Tempo de Estudo
           </h2>

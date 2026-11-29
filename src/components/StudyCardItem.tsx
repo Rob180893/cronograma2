@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
+  ArrowDown,
   ArrowRightLeft,
+  ArrowUp,
   CalendarCheck,
   Check,
   GripVertical,
@@ -15,35 +17,56 @@ interface StudyCardItemProps {
   card: StudyCard;
   weekDates: string[];
   isActiveTimerCard: boolean;
+  isBeingDragged?: boolean;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
   onToggleComplete: (id: string) => void;
   onToggleVideo: (id: string) => void;
   onTogglePdf: (id: string) => void;
   onToggleQuestions: (id: string) => void;
-  onMoveToDate: (id: string, targetDate: string) => void;
+  onMoveToDate: (id: string, targetDate: string, targetIndex?: number) => void;
+  onMoveStep?: (id: string, direction: 'up' | 'down') => void;
   onEdit: (card: StudyCard) => void;
   onDelete: (id: string) => void;
   onStartTimer: (card: StudyCard) => void;
-  onDragStartCard: (e: React.DragEvent, cardId: string) => void;
-  onDragEndCard: () => void;
+  onPointerDragStart: (
+    e: React.PointerEvent<HTMLElement>,
+    card: StudyCard,
+    cardElement: HTMLElement,
+    viaGrip: boolean
+  ) => void;
 }
+
+const INTERACTIVE_SELECTOR =
+  'button, input, label, a, select, textarea, [data-no-drag="true"]';
 
 export const StudyCardItem: React.FC<StudyCardItemProps> = ({
   card,
   weekDates,
   isActiveTimerCard,
+  isBeingDragged = false,
+  canMoveUp = false,
+  canMoveDown = false,
   onToggleComplete,
   onToggleVideo,
   onTogglePdf,
   onToggleQuestions,
   onMoveToDate,
+  onMoveStep,
   onEdit,
   onDelete,
   onStartTimer,
-  onDragStartCard,
-  onDragEndCard,
+  onPointerDragStart,
 }) => {
   const [showMoveMenu, setShowMoveMenu] = useState(false);
   const meta = SUBJECT_META[card.subject] || SUBJECT_META.personalizada;
+  const displaySubjectLabel =
+    card.isCustom && card.subjectLabel
+      ? card.subjectLabel
+      : card.subject === 'personalizada' ||
+          (card.subjectLabel && card.subjectLabel !== meta.label)
+        ? card.subjectLabel
+        : meta.shortLabel;
   const isRevision =
     card.kind === 'rev_24h' ||
     card.kind === 'rev_7d' ||
@@ -51,39 +74,59 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
     card.kind === 'rev_30d' ||
     card.kind === 'rev_60d';
 
+  const handleCardPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+
+    const gripEl = target.closest('[data-drag-handle="true"]');
+    if (gripEl) {
+      onPointerDragStart(e, card, e.currentTarget, true);
+      return;
+    }
+
+    if (target.closest(INTERACTIVE_SELECTOR)) {
+      return;
+    }
+
+    onPointerDragStart(e, card, e.currentTarget, false);
+  };
+
   const cardSurfaceClass = card.completed
-    ? isRevision
-      ? `${meta.watermarkClass} opacity-75`
-      : 'border-slate-200/80 bg-slate-50/80 dark:border-slate-800/80 dark:bg-slate-900/50'
+    ? 'border-emerald-200/80 bg-emerald-50/55 dark:border-emerald-900/50 dark:bg-emerald-950/20'
     : isActiveTimerCard
-      ? 'border-blue-400 bg-blue-50/40 dark:border-blue-500/70 dark:bg-blue-950/30'
+      ? 'border-sky-400 bg-sky-50/90 ring-2 ring-sky-400/25 dark:border-sky-500/70 dark:bg-sky-950/35'
       : isRevision
         ? meta.watermarkClass
-        : 'border-slate-200 bg-white hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700';
+        : meta.cardClass;
 
   if (card.completed) {
     return (
       <article
-        draggable
-        onDragStart={(e) => onDragStartCard(e, card.id)}
-        onDragEnd={onDragEndCard}
+        data-card-id={card.id}
+        data-card-date={card.date}
+        data-dragging={isBeingDragged ? 'true' : undefined}
+        onPointerDown={handleCardPointerDown}
         onDoubleClick={() => onEdit(card)}
-        title={`${meta.shortLabel} · ${card.kindLabel}${card.title ? ` — ${card.title}` : ''}`}
-        className={`group flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 opacity-60 hover:opacity-95 transition-opacity select-none ${
-          isRevision
-            ? meta.watermarkClass
-            : 'border-slate-200/80 bg-slate-50/80 dark:border-slate-800/80 dark:bg-slate-900/50'
+        title={`${displaySubjectLabel} · ${card.kindLabel}${card.title ? ` — ${card.title}` : ''}`}
+        className={`group flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 transition-all duration-150 select-none ${cardSurfaceClass} ${
+          isBeingDragged
+            ? 'opacity-25 scale-[0.98] ring-1 ring-dashed ring-sky-400 pointer-events-none'
+            : 'opacity-80 hover:opacity-100 hover:shadow-xs'
         }`}
       >
-        <div className="flex items-center gap-1.5 min-w-0">
+        <div className="flex items-center gap-1 min-w-0">
           <span
-            className="cursor-grab text-slate-300 dark:text-slate-600 active:cursor-grabbing shrink-0"
-            aria-hidden="true"
+            data-drag-handle="true"
+            role="button"
+            tabIndex={-1}
+            aria-label="Arrastar cartão"
+            title="Segure e arraste para mover"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-slate-400 hover:bg-slate-200/70 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none"
           >
-            <GripVertical className="h-3 w-3" />
+            <GripVertical className="h-3.5 w-3.5" />
           </span>
-          <span className={`text-[11px] font-semibold shrink-0 ${meta.textClass}`}>
-            {meta.shortLabel}
+          <span className={`text-[11px] font-semibold truncate max-w-[55%] ${meta.textClass}`}>
+            {displaySubjectLabel}
           </span>
           <span className="text-[11px] text-slate-400 dark:text-slate-600 shrink-0" aria-hidden="true">
             ·
@@ -119,25 +162,33 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
 
   return (
     <article
-      draggable
-      onDragStart={(e) => onDragStartCard(e, card.id)}
-      onDragEnd={onDragEndCard}
+      data-card-id={card.id}
+      data-card-date={card.date}
+      data-dragging={isBeingDragged ? 'true' : undefined}
+      onPointerDown={handleCardPointerDown}
       onDoubleClick={() => onEdit(card)}
-      className={`group relative rounded-lg border p-3 transition-colors select-none ${cardSurfaceClass}`}
+      className={`group relative rounded-xl border p-3 shadow-2xs transition-all duration-150 select-none ${cardSurfaceClass} ${
+        isBeingDragged
+          ? 'opacity-25 scale-[0.98] ring-1 ring-dashed ring-sky-400 pointer-events-none'
+          : 'hover:-translate-y-0.5 hover:shadow-sm'
+      }`}
     >
-      {/* Top quiet unboxed metadata row + drag handle + completion toggle */}
+      {/* Top quiet unboxed metadata row + enlarged touch drag handle + completion toggle */}
       <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-1.5 min-w-0">
+        <div className="flex items-start gap-1 min-w-0">
           <span
-            className="mt-0.5 cursor-grab text-slate-300 hover:text-slate-500 dark:text-slate-600 dark:hover:text-slate-400 active:cursor-grabbing shrink-0"
-            title="Arraste para mover para outro dia"
-            aria-hidden="true"
+            data-drag-handle="true"
+            role="button"
+            tabIndex={-1}
+            aria-label="Arrastar cartão"
+            title="Arraste para reordenar ou mover para outro dia"
+            className="-ml-1 -mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none"
           >
-            <GripVertical className="h-3.5 w-3.5" />
+            <GripVertical className="h-4 w-4" />
           </span>
 
-          <div className="min-w-0 text-[11px] leading-snug">
-            <span className={`font-semibold ${meta.textClass}`}>{meta.shortLabel}</span>
+          <div className="min-w-0 pt-0.5 text-[11px] leading-snug break-words">
+            <span className={`font-semibold ${meta.textClass}`}>{displaySubjectLabel}</span>
             <span className="mx-1 text-slate-400 dark:text-slate-600" aria-hidden="true">
               ·
             </span>
@@ -183,13 +234,13 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       {/* PDF / Video study reference text */}
       {(card.materialPdf || card.materialVideo) && (
         <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          {card.materialPdf && <p>PDF: {card.materialPdf}</p>}
-          {card.materialVideo && <p>Vídeo: {card.materialVideo}</p>}
+          {card.materialPdf && <p className="break-words">PDF: {card.materialPdf}</p>}
+          {card.materialVideo && <p className="break-words">Vídeo: {card.materialVideo}</p>}
         </div>
       )}
 
       {card.notes && (
-        <p className="mt-1.5 text-[11px] italic text-slate-500 dark:text-slate-400">
+        <p className="mt-1.5 text-[11px] italic break-words text-slate-500 dark:text-slate-400">
           {card.notes}
         </p>
       )}
@@ -274,8 +325,8 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
           <button
             type="button"
             onClick={() => setShowMoveMenu((prev) => !prev)}
-            title="Mover para outro dia"
-            aria-label="Mover para outro dia"
+            title="Mover ou reordenar cartão"
+            aria-label="Mover ou reordenar cartão"
             className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
           >
             <ArrowRightLeft className="h-3.5 w-3.5" />
@@ -303,9 +354,40 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
         </div>
       </div>
 
-      {/* Quick Move Day Menu (ideal for mobile touch & instant day shifting) */}
+      {/* Quick Move Day & Order Menu */}
       {showMoveMenu && (
-        <div className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800">
+        <div
+          data-no-drag="true"
+          className="mt-2 rounded-md border border-slate-200 bg-slate-50 p-2 dark:border-slate-700 dark:bg-slate-800"
+        >
+          {onMoveStep && (canMoveUp || canMoveDown) && (
+            <div className="mb-2 flex items-center justify-between gap-1.5 border-b border-slate-200 pb-2 dark:border-slate-700">
+              <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Ordem no dia:
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  disabled={!canMoveUp}
+                  onClick={() => onMoveStep(card.id, 'up')}
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowUp className="h-3 w-3" />
+                  <span>Subir</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!canMoveDown}
+                  onClick={() => onMoveStep(card.id, 'down')}
+                  className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-600 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-default"
+                >
+                  <ArrowDown className="h-3 w-3" />
+                  <span>Descer</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-300">
             <span>Mover para dia da semana:</span>
             <button

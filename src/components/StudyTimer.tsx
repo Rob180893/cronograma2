@@ -93,7 +93,7 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
         onMouseMove={() => setControlsAwake(true)}
         onTouchStart={() => setControlsAwake(true)}
         onClick={() => setControlsAwake(true)}
-        className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-black p-6 select-none"
+        className="fixed inset-0 z-[100] flex h-dvh w-screen flex-col items-center justify-center bg-black p-6 select-none"
       >
         <div className="flex flex-col items-center text-center">
           <div
@@ -112,7 +112,7 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
 
         {/* Whisper-quiet controls near the bottom; softly brighten on hover/tap */}
         <div
-          className={`fixed bottom-8 flex flex-wrap items-center justify-center gap-4 px-4 transition-opacity duration-300 ${
+          className={`fixed bottom-8 pb-[env(safe-area-inset-bottom,0px)] flex flex-wrap items-center justify-center gap-4 px-4 transition-opacity duration-300 ${
             controlsAwake ? 'opacity-85' : 'opacity-20 hover:opacity-85 focus-within:opacity-85'
           }`}
         >

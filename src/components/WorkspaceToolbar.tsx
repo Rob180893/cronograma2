@@ -3,6 +3,7 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Moon,
   Search,
   Sun,
@@ -15,10 +16,12 @@ import { formatDuration, WeekInfo } from '../utils/dateUtils';
 export type KindFilter = 'all' | 'novo' | 'revisoes' | 'pratica_prova' | 'pending';
 
 interface WorkspaceToolbarProps {
+  scheduleTitle: string;
   weeks: WeekInfo[];
   selectedWeekIndex: number;
   onSelectWeekIndex: (idx: number) => void;
   onJumpToToday: () => void;
+  onOpenCopyWeek: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
   subjectFilter: SubjectKey | 'all';
@@ -36,10 +39,12 @@ interface WorkspaceToolbarProps {
 }
 
 export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
+  scheduleTitle,
   weeks,
   selectedWeekIndex,
   onSelectWeekIndex,
   onJumpToToday,
+  onOpenCopyWeek,
   searchQuery,
   onSearchChange,
   subjectFilter,
@@ -60,20 +65,20 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   return (
     <section
       aria-label="Controles do cronograma"
-      className="border-b border-slate-200 bg-white/80 dark:border-slate-800 dark:bg-slate-900/70"
+      className="border-b border-slate-200/80 bg-white/85 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/80"
     >
       <div className="mx-auto flex max-w-[1440px] flex-col gap-3 px-4 py-3 sm:px-6">
         {/* Top row: Week Navigation & Utility Tools */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           {showWeekControls ? (
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800">
+              <div className="flex items-center rounded-xl border border-slate-200 bg-white shadow-2xs dark:border-slate-700 dark:bg-slate-800">
                 <button
                   type="button"
                   onClick={() => onSelectWeekIndex(Math.max(0, selectedWeekIndex - 1))}
                   disabled={selectedWeekIndex <= 0}
                   aria-label="Semana anterior"
-                  className="flex h-10 w-10 items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white rounded-l-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="flex h-10 w-10 items-center justify-center text-slate-600 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white rounded-l-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
@@ -81,7 +86,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                   aria-label="Selecionar semana"
                   value={selectedWeekIndex}
                   onChange={(e) => onSelectWeekIndex(Number(e.target.value))}
-                  className="h-10 bg-transparent px-2.5 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums cursor-pointer"
+                  className="h-10 bg-transparent px-2.5 text-sm font-semibold text-slate-900 dark:text-slate-100 focus:outline-none tabular-nums cursor-pointer"
                 >
                   {weeks.map((w, idx) => (
                     <option
@@ -100,7 +105,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                   }
                   disabled={selectedWeekIndex >= weeks.length - 1}
                   aria-label="Próxima semana"
-                  className="flex h-10 w-10 items-center justify-center text-slate-600 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white rounded-r-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="flex h-10 w-10 items-center justify-center text-slate-600 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-white rounded-r-xl transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -109,9 +114,19 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
               <button
                 type="button"
                 onClick={onJumpToToday}
-                className="h-10 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="h-10 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 shadow-2xs hover:border-sky-300 hover:bg-sky-50/70 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Hoje
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenCopyWeek}
+                title="Copiar as atividades desta semana para outras semanas"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 shadow-2xs hover:border-sky-300 hover:bg-sky-50/70 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-sky-700 dark:hover:bg-sky-950/40 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Copy className="h-4 w-4 text-sky-600 dark:text-sky-400" aria-hidden="true" />
+                <span>Copiar semana</span>
               </button>
 
               {currentWeek && (
@@ -122,7 +137,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             </div>
           ) : (
             <div className="text-sm font-medium text-slate-700 dark:text-slate-300">
-              Estatísticas de Desempenho Acadêmico · SEDUC-MA
+              Estatísticas de Desempenho · {scheduleTitle}
             </div>
           )}
 
@@ -131,10 +146,10 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <button
               type="button"
               onClick={onOpenTimer}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
                 timerRunning
-                  ? 'border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700 dark:border-emerald-500 dark:bg-emerald-500 dark:hover:bg-emerald-600'
-                  : 'border-emerald-400 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-500/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80'
+                  ? 'border-emerald-600 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-xs hover:from-emerald-600 hover:to-teal-600'
+                  : 'border-emerald-300 bg-emerald-50 text-emerald-800 shadow-2xs hover:bg-emerald-100 dark:border-emerald-600/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80'
               }`}
             >
               <Timer
@@ -152,16 +167,16 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
               type="button"
               onClick={onOpenNotifications}
               aria-label={`Lembretes (${pendingNotificationsCount} pendentes)`}
-              className={`inline-flex h-10 items-center gap-2 rounded-lg border px-3.5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium shadow-2xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 pendingNotificationsCount > 0
-                  ? 'border-amber-400 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950/80'
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-500/70 dark:bg-amber-950/60 dark:text-amber-200 dark:hover:bg-amber-950/80'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
               }`}
             >
               <Bell
                 className={`h-4 w-4 ${
                   pendingNotificationsCount > 0
-                    ? 'text-amber-600 dark:text-amber-400'
+                    ? 'text-amber-500 dark:text-amber-400'
                     : ''
                 }`}
                 aria-hidden="true"
@@ -178,9 +193,9 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
               type="button"
               onClick={onToggleTheme}
               aria-label={theme === 'dark' ? 'Ativar modo claro' : 'Ativar modo escuro'}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-2xs hover:border-amber-300 hover:bg-amber-50/70 hover:text-amber-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors shrink-0 cursor-pointer"
             >
-              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === 'dark' ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
         </div>
@@ -191,7 +206,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
               <div className="relative flex-1 min-w-[200px] max-w-xs">
                 <Search
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-500/80 dark:text-slate-400"
                   aria-hidden="true"
                 />
                 <input
@@ -199,7 +214,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                   value={searchQuery}
                   onChange={(e) => onSearchChange(e.target.value)}
                   placeholder="Buscar assunto, PDF ou revisão..."
-                  className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
+                  className="h-9 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-8 text-sm text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
                 {searchQuery && (
                   <button
@@ -217,7 +232,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                 aria-label="Filtrar por disciplina"
                 value={subjectFilter}
                 onChange={(e) => onSubjectFilterChange(e.target.value as SubjectKey | 'all')}
-                className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
               >
                 <option value="all">Todas as disciplinas</option>
                 {Object.entries(SUBJECT_META).map(([key, meta]) => (
@@ -232,7 +247,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <div
               role="group"
               aria-label="Filtrar por tipo de atividade"
-              className="flex items-center gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-slate-800"
+              className="flex items-center gap-1 overflow-x-auto rounded-xl border border-sky-100 bg-sky-50/75 p-1 dark:border-slate-700/60 dark:bg-slate-800"
             >
               {(
                 [
@@ -247,10 +262,10 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                   key={key}
                   type="button"
                   onClick={() => onKindFilterChange(key)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     kindFilter === key
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                      ? 'bg-white text-sky-700 font-semibold shadow-xs dark:bg-slate-700 dark:text-sky-300'
+                      : 'text-slate-600 hover:text-sky-700 dark:text-slate-400 dark:hover:text-slate-100'
                   }`}
                 >
                   {label}

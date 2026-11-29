@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Layers, Pencil, Plus, X } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveView = 'schedule' | 'dashboard';
 
 interface TopBarProps {
   scheduleTitle: string;
+  schedulesCount: number;
   onUpdateScheduleTitle: (title: string) => void;
+  onOpenSchedules: () => void;
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
   onOpenCalendar: () => void;
@@ -16,7 +18,9 @@ interface TopBarProps {
 
 export const TopBar: React.FC<TopBarProps> = ({
   scheduleTitle,
+  schedulesCount,
   onUpdateScheduleTitle,
+  onOpenSchedules,
   activeView,
   onSelectView,
   onOpenCalendar,
@@ -54,9 +58,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   };
 
   return (
-    <header className="border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-4 sm:gap-8 px-4 py-3 sm:px-6">
-        {/* Zone 1: Editable Schedule Title */}
+    <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 sm:gap-6 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 sm:px-6">
+        {/* Zone 1: Schedule Switcher & Editable Title */}
         {isEditingTitle ? (
           <div className="flex flex-1 items-center gap-1 min-w-0 max-w-xs sm:max-w-sm">
             <input
@@ -98,21 +102,31 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
         ) : (
-          <div className="group flex items-center gap-1.5 min-w-0">
+          <div className="group flex items-center gap-1 min-w-0">
             <button
               type="button"
-              onClick={() => onSelectView('schedule')}
-              onDoubleClick={() => setIsEditingTitle(true)}
-              title="Clique duplo ou use o lápis para editar o nome do cronograma"
-              className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[165px] sm:max-w-[320px] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600"
+              onClick={onOpenSchedules}
+              title="Trocar, criar novo cronograma ou importar PDF"
+              className="inline-flex items-center gap-2 rounded-xl px-2 py-1 -ml-2 hover:bg-sky-50/80 dark:hover:bg-slate-800 transition-colors min-w-0 cursor-pointer"
             >
-              {scheduleTitle}
+              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
+                <Layers className="h-3.5 w-3.5" />
+              </span>
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[270px]">
+                {scheduleTitle}
+              </span>
+              {schedulesCount > 1 && (
+                <span className="shrink-0 rounded-md bg-sky-100 px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-sky-700 dark:bg-sky-950/60 dark:text-sky-300">
+                  {schedulesCount}
+                </span>
+              )}
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400 dark:text-slate-500" />
             </button>
             <button
               type="button"
               onClick={() => setIsEditingTitle(true)}
-              title="Editar nome do cronograma"
-              aria-label="Editar nome do cronograma"
+              title="Renomear cronograma atual"
+              aria-label="Renomear cronograma atual"
               className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-75 sm:opacity-50 sm:group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-opacity cursor-pointer"
             >
               <Pencil className="h-3.5 w-3.5" />
@@ -130,8 +144,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onSelectView('schedule')}
             className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
               activeView === 'schedule'
-                ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
+                : 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400 dark:hover:text-sky-300'
             }`}
           >
             Cronograma
@@ -141,8 +155,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             onClick={() => onSelectView('dashboard')}
             className={`py-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
               activeView === 'dashboard'
-                ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
-                : 'border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
+                : 'border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400 dark:hover:text-sky-300'
             }`}
           >
             Desempenho
@@ -150,14 +164,14 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenCalendar}
-            className="py-1 border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="py-1 border-b-2 border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Google Calendar
           </button>
           <button
             type="button"
             onClick={onOpenBackup}
-            className="py-1 border-b-2 border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="py-1 border-b-2 border-transparent text-slate-600 hover:text-sky-700 dark:text-slate-400 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Backup
           </button>
@@ -169,7 +183,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenNewTask}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 sm:px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-3.5 sm:px-4 py-2 text-sm font-semibold text-white shadow-xs hover:from-sky-600 hover:to-blue-700 active:scale-[0.98] dark:from-sky-500 dark:to-indigo-600 dark:hover:from-sky-400 dark:hover:to-indigo-500 transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
             <span>Nova Tarefa</span>
@@ -187,7 +201,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={() => onSelectView('schedule')}
           className={`px-2 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
             activeView === 'schedule'
-              ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
+              ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
               : 'border-transparent text-slate-600 dark:text-slate-400'
           }`}
         >
@@ -198,7 +212,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           onClick={() => onSelectView('dashboard')}
           className={`px-2 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
             activeView === 'dashboard'
-              ? 'border-blue-600 text-slate-900 dark:border-blue-400 dark:text-white'
+              ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
               : 'border-transparent text-slate-600 dark:text-slate-400'
           }`}
         >

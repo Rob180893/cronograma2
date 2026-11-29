@@ -4,6 +4,7 @@ import {
   ScheduleBackupPayload,
   SimuladoScore,
   StudyCard,
+  StudySchedule,
   StudySessionLog,
 } from '../types/schedule';
 import { createInitialScheduleCards } from '../data/seducMaSchedule';
@@ -17,10 +18,23 @@ const STORAGE_KEYS = {
   NOTIF_SETTINGS: 'seduc_ma_planner_notif_v1',
   QUESTIONS_MIGRATED: 'seduc_ma_planner_questions_migrated_v1',
   SCHEDULE_TITLE: 'seduc_ma_planner_title_v1',
+  SCHEDULES_LIST: 'seduc_ma_planner_schedules_v2',
+  ACTIVE_SCHEDULE_ID: 'seduc_ma_planner_active_schedule_v2',
 };
 
 export const DEFAULT_SCHEDULE_TITLE = 'SEDUC-MA Planner';
 const MAX_AUTO_BACKUPS = 8;
+
+export function slugifyScheduleTitle(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'cronograma'
+  );
+}
 
 export function loadScheduleTitle(): string {
   try {
@@ -145,6 +159,90 @@ export function saveSessionLogs(logs: StudySessionLog[]): void {
   }
 }
 
+export function createDefaultSeducSchedule(customTitle?: string): StudySchedule {
+  const now = new Date().toISOString();
+  return {
+    id: `sched-seduc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: customTitle?.trim() || DEFAULT_SCHEDULE_TITLE,
+    isDefaultTemplate: true,
+    createdAt: now,
+    updatedAt: now,
+    cards: createInitialScheduleCards(),
+    simulados: [],
+    sessionLogs: [],
+  };
+}
+
+export function createBlankSchedule(title: string, anchorDate?: string): StudySchedule {
+  const now = new Date().toISOString();
+  return {
+    id: `sched-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    title: title.trim() || 'Novo Cronograma',
+    anchorDate: anchorDate || now.slice(0, 10),
+    isDefaultTemplate: false,
+    createdAt: now,
+    updatedAt: now,
+    cards: [],
+    simulados: [],
+    sessionLogs: [],
+  };
+}
+
+export function loadSchedulesState(): {
+  schedules: StudySchedule[];
+  activeScheduleId: string;
+} {
+  try {
+    const rawList = localStorage.getItem(STORAGE_KEYS.SCHEDULES_LIST);
+    const savedActiveId = localStorage.getItem(STORAGE_KEYS.ACTIVE_SCHEDULE_ID);
+    if (rawList) {
+      const parsed = JSON.parse(rawList);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        const valid: StudySchedule[] = parsed.filter(
+          (s: unknown): s is StudySchedule =>
+            Boolean(s && typeof s === 'object' && 'id' in s && 'title' in s && Array.isArray((s as StudySchedule).cards))
+        );
+        if (valid.length > 0) {
+          const activeId = valid.some((s) => s.id === savedActiveId)
+            ? (savedActiveId as string)
+            : valid[0].id;
+          return { schedules: valid, activeScheduleId: activeId };
+        }
+      }
+    }
+  } catch {
+    // fallback to v1 migration
+  }
+
+  // Seamless migration from v1 single-schedule storage
+  const now = new Date().toISOString();
+  const initialSchedule: StudySchedule = {
+    id: 'sched-default-seduc-ma',
+    title: loadScheduleTitle(),
+    isDefaultTemplate: true,
+    createdAt: now,
+    updatedAt: now,
+    cards: loadCards(),
+    simulados: loadSimulados(),
+    sessionLogs: loadSessionLogs(),
+  };
+
+  saveSchedulesState([initialSchedule], initialSchedule.id);
+  return {
+    schedules: [initialSchedule],
+    activeScheduleId: initialSchedule.id,
+  };
+}
+
+export function saveSchedulesState(schedules: StudySchedule[], activeScheduleId: string): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.SCHEDULES_LIST, JSON.stringify(schedules));
+    localStorage.setItem(STORAGE_KEYS.ACTIVE_SCHEDULE_ID, activeScheduleId);
+  } catch {
+    // ignore quota errors
+  }
+}
+
 export function loadNotificationSettings(): NotificationSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.NOTIF_SETTINGS);
@@ -211,7 +309,6 @@ export function createAutoBackupSnapshot(
   try {
     localStorage.setItem(STORAGE_KEYS.AUTO_BACKUPS, JSON.stringify(next));
   } catch {
-    // If localStorage is full, trim older backups and retry
     try {
       const trimmed = next.slice(0, 3);
       localStorage.setItem(STORAGE_KEYS.AUTO_BACKUPS, JSON.stringify(trimmed));
@@ -228,16 +325,20 @@ export function buildBackupPayload(
   simulados: SimuladoScore[],
   sessionLogs: StudySessionLog[],
   theme: 'light' | 'dark',
-  scheduleTitle?: string
+  scheduleTitle?: string,
+  schedules?: StudySchedule[],
+  activeScheduleId?: string
 ): ScheduleBackupPayload {
   return {
-    version: 1,
+    version: schedules ? 2 : 1,
     exportedAt: new Date().toISOString(),
     scheduleTitle,
     cards,
     simulados,
     sessionLogs,
     theme,
+    schedules,
+    activeScheduleId,
   };
 }
 
@@ -246,15 +347,16 @@ export function downloadJsonFile(payload: ScheduleBackupPayload, filename?: stri
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   const datePart = new Date().toISOString().slice(0, 10);
+  const slug = payload.scheduleTitle ? slugifyScheduleTitle(payload.scheduleTitle) : 'cronograma';
   a.href = url;
-  a.download = filename || `cronograma-seduc-ma-backup-${datePart}.json`;
+  a.download = filename || `${slug}-backup-${datePart}.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-export function downloadCsvFile(cards: StudyCard[]): void {
+export function downloadCsvFile(cards: StudyCard[], scheduleTitle?: string): void {
   const headers = [
     'Data',
     'Disciplina',
@@ -301,8 +403,9 @@ export function downloadCsvFile(cards: StudyCard[]): void {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
+  const slug = scheduleTitle ? slugifyScheduleTitle(scheduleTitle) : 'cronograma';
   a.href = url;
-  a.download = `cronograma-seduc-ma-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `${slug}-${new Date().toISOString().slice(0, 10)}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -311,16 +414,21 @@ export function downloadCsvFile(cards: StudyCard[]): void {
 
 export function parseImportedBackup(rawText: string): ScheduleBackupPayload {
   const parsed = JSON.parse(rawText);
-  if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.cards)) {
-    throw new Error('Arquivo inválido: não contém a lista de tarefas do cronograma.');
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('Arquivo inválido.');
   }
-  const validCards: StudyCard[] = parsed.cards.filter(
+
+  const hasSchedules = Array.isArray(parsed.schedules) && parsed.schedules.length > 0;
+  const rawCards = Array.isArray(parsed.cards) ? parsed.cards : [];
+  const validCards: StudyCard[] = rawCards.filter(
     (c: unknown): c is StudyCard =>
       Boolean(c && typeof c === 'object' && 'id' in c && 'date' in c && 'title' in c)
   );
-  if (validCards.length === 0) {
-    throw new Error('Nenhuma tarefa válida encontrada no arquivo importado.');
+
+  if (!hasSchedules && validCards.length === 0) {
+    throw new Error('Nenhuma tarefa ou cronograma válido encontrado no arquivo importado.');
   }
+
   return {
     version: typeof parsed.version === 'number' ? parsed.version : 1,
     exportedAt: typeof parsed.exportedAt === 'string' ? parsed.exportedAt : new Date().toISOString(),
@@ -332,5 +440,8 @@ export function parseImportedBackup(rawText: string): ScheduleBackupPayload {
     simulados: Array.isArray(parsed.simulados) ? parsed.simulados : [],
     sessionLogs: Array.isArray(parsed.sessionLogs) ? parsed.sessionLogs : [],
     theme: parsed.theme === 'dark' || parsed.theme === 'light' ? parsed.theme : undefined,
+    schedules: hasSchedules ? parsed.schedules : undefined,
+    activeScheduleId:
+      typeof parsed.activeScheduleId === 'string' ? parsed.activeScheduleId : undefined,
   };
 }
