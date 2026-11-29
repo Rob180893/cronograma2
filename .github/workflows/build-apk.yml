@@ -159,54 +159,56 @@ jobs:
               const orig = fs.readFileSync(mainActivityPath, 'utf8');
               const pkgMatch = orig.match(/package\s+([^;]+);/);
               const pkgLine = pkgMatch ? pkgMatch[0] : 'package com.seducma.planner;';
-              const patched = `${pkgLine}
-
-import android.graphics.Color;
-import android.os.Bundle;
-import android.webkit.JavascriptInterface;
-import androidx.core.view.WindowCompat;
-import androidx.core.view.WindowInsetsCompat;
-import androidx.core.view.WindowInsetsControllerCompat;
-import com.getcapacitor.BridgeActivity;
-
-public class MainActivity extends BridgeActivity {
-    @Override
-    public void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
-        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-        if (this.bridge != null && this.bridge.getWebView() != null) {
-            this.bridge.getWebView().addJavascriptInterface(new Object() {
-                @JavascriptInterface
-                public void setImmersive(final boolean enabled) {
-                    runOnUiThread(() -> {
-                        WindowInsetsControllerCompat controller =
-                            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-                        if (enabled) {
-                            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-                            getWindow().setStatusBarColor(Color.BLACK);
-                            getWindow().setNavigationBarColor(Color.BLACK);
-                            if (controller != null) {
-                                controller.setSystemBarsBehavior(
-                                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                                );
-                                controller.hide(WindowInsetsCompat.Type.systemBars());
-                            }
-                        } else {
-                            WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
-                            getWindow().setStatusBarColor(Color.WHITE);
-                            getWindow().setNavigationBarColor(Color.WHITE);
-                            if (controller != null) {
-                                controller.setAppearanceLightStatusBars(true);
-                                controller.show(WindowInsetsCompat.Type.systemBars());
-                            }
-                        }
-                    });
-                }
-            }, "AndroidImmersive");
-        }
-    }
-}
-`;
+              const patched = [
+                pkgLine,
+                '',
+                'import android.graphics.Color;',
+                'import android.os.Bundle;',
+                'import android.webkit.JavascriptInterface;',
+                'import androidx.core.view.WindowCompat;',
+                'import androidx.core.view.WindowInsetsCompat;',
+                'import androidx.core.view.WindowInsetsControllerCompat;',
+                'import com.getcapacitor.BridgeActivity;',
+                '',
+                'public class MainActivity extends BridgeActivity {',
+                '    @Override',
+                '    public void onCreate(Bundle savedInstanceState) {',
+                '        super.onCreate(savedInstanceState);',
+                '        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);',
+                '        if (this.bridge != null && this.bridge.getWebView() != null) {',
+                '            this.bridge.getWebView().addJavascriptInterface(new Object() {',
+                '                @JavascriptInterface',
+                '                public void setImmersive(final boolean enabled) {',
+                '                    runOnUiThread(() -> {',
+                '                        WindowInsetsControllerCompat controller =',
+                '                            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());',
+                '                        if (enabled) {',
+                '                            WindowCompat.setDecorFitsSystemWindows(getWindow(), false);',
+                '                            getWindow().setStatusBarColor(Color.BLACK);',
+                '                            getWindow().setNavigationBarColor(Color.BLACK);',
+                '                            if (controller != null) {',
+                '                                controller.setSystemBarsBehavior(',
+                '                                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE',
+                '                                );',
+                '                                controller.hide(WindowInsetsCompat.Type.systemBars());',
+                '                            }',
+                '                        } else {',
+                '                            WindowCompat.setDecorFitsSystemWindows(getWindow(), true);',
+                '                            getWindow().setStatusBarColor(Color.WHITE);',
+                '                            getWindow().setNavigationBarColor(Color.WHITE);',
+                '                            if (controller != null) {',
+                '                                controller.setAppearanceLightStatusBars(true);',
+                '                                controller.show(WindowInsetsCompat.Type.systemBars());',
+                '                            }',
+                '                        }',
+                '                    });',
+                '                }',
+                '            }, "AndroidImmersive");',
+                '        }',
+                '    }',
+                '}',
+                '',
+              ].join('\n');
               fs.writeFileSync(mainActivityPath, patched);
             }
           }
