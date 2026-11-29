@@ -68,7 +68,7 @@ export async function upsertStudyCardToCalendar(
   ].filter(Boolean);
 
   const payload = {
-    summary: `[SEDUC-MA] ${card.subjectLabel} — ${card.title || card.kindLabel}`,
+    summary: `[AgendaAtiva] ${card.subjectLabel} — ${card.title || card.kindLabel}`,
     description: descLines.join('\n'),
     start: { dateTime: startIso },
     end: { dateTime: endIso },
@@ -134,4 +134,98 @@ export async function deleteCalendarEvent(
     const errText = await res.text();
     throw new Error(`Erro ao remover evento (${res.status}): ${errText}`);
   }
+}
+
+function escapeIcsText(value: string): string {
+  return value
+    .replace(/\\/g, '\\\\')
+    .replace(/\r?\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function formatIcsLocalDateTime(dateStr: string, totalMinutesFromMidnight: number): string {
+  const hrs = Math.floor(totalMinutesFromMidnight / 60) % 24;
+  const mins = totalMinutesFromMidnight % 60;
+  return `${dateStr.replace(/-/g, '')}T${pad2(hrs)}${pad2(mins)}00`;
+}
+
+function formatIcsUtcStamp(date: Date): string {
+  return (
+    `${date.getUTCFullYear()}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}` +
+    `T${pad2(date.getUTCHours())}${pad2(date.getUTCMinutes())}${pad2(date.getUTCSeconds())}Z`
+  );
+}
+
+export function exportCardsToIcs(
+  cards: StudyCard[],
+  startHour: number,
+  durationMinutes: number,
+  fileName = 'AgendaAtiva-estudos.ics'
+): number {
+  const actionable = cards
+    .filter((c) => c.kind !== 'folga' && /^\d{4}-\d{2}-\d{2}$/.test(c.date))
+    .sort((a, b) => a.date.localeCompare(b.date) || a.order - b.order);
+
+  if (actionable.length === 0) return 0;
+
+  const dtStamp = formatIcsUtcStamp(new Date());
+  const perDayCount: Record<string, number> = {};
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//AgendaAtiva//Cronograma de Estudos//PT-BR',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:AgendaAtiva',
+  ];
+
+  const safeDuration = Math.max(15, durationMinutes);
+
+  for (const card of actionable) {
+    const slotIdx = perDayCount[card.date] || 0;
+    perDayCount[card.date] = slotIdx + 1;
+    const rawStartMins = startHour * 60 + slotIdx * (safeDuration + 10);
+    const clampedStart = Math.min(rawStartMins, 23 * 60 + 30);
+    const clampedEnd = Math.min(clampedStart + safeDuration, 23 * 60 + 59);
+
+    const summary = `[AgendaAtiva] ${card.subjectLabel} — ${card.title || card.kindLabel}`;
+    const descParts = [
+      `Disciplina: ${card.subjectLabel}`,
+      `Tipo: ${card.kindLabel}`,
+      card.materialPdf ? `PDF: ${card.materialPdf}` : null,
+      card.materialVideo ? `Vídeo: ${card.materialVideo}` : null,
+      card.notes ? `Observações: ${card.notes}` : null,
+    ].filter(Boolean) as string[];
+
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${card.id}@agendaativa.local`,
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART:${formatIcsLocalDateTime(card.date, clampedStart)}`,
+      `DTEND:${formatIcsLocalDateTime(card.date, clampedEnd)}`,
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `DESCRIPTION:${escapeIcsText(descParts.join('\n'))}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      `DESCRIPTION:${escapeIcsText(summary)}`,
+      'TRIGGER:-PT15M',
+      'END:VALARM',
+      'END:VEVENT'
+    );
+  }
+
+  lines.push('END:VCALENDAR');
+
+  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+
+  return actionable.length;
 }

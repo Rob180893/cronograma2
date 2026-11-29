@@ -39,7 +39,87 @@ export const initGoogleAuth = (
   });
 };
 
+export interface GoogleAuthEnvStatus {
+  supported: boolean;
+  code?: 'file' | 'webview';
+  reason?: string;
+}
+
+export const getGoogleAuthEnvironmentStatus = (): GoogleAuthEnvStatus => {
+  if (typeof window === 'undefined') {
+    return { supported: false, reason: 'Ambiente sem navegador.' };
+  }
+
+  if (window.location.protocol === 'file:') {
+    return {
+      supported: false,
+      code: 'file',
+      reason:
+        'O login direto com o Google não funciona ao abrir o arquivo HTML direto do aparelho (file://). Use a exportação .ics abaixo para importar no Google Calendar, ou acesse a versão web.',
+    };
+  }
+
+  const win = window as Window & {
+    Capacitor?: { isNativePlatform?: () => boolean };
+    AndroidImmersive?: unknown;
+  };
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const isCapacitorNative = Boolean(win.Capacitor?.isNativePlatform?.() || win.AndroidImmersive);
+  const isAndroidWebView = /; wv\)/i.test(ua) && /android/i.test(ua);
+
+  if (isCapacitorNative || isAndroidWebView) {
+    return {
+      supported: false,
+      code: 'webview',
+      reason:
+        'O Google bloqueia a janela pop-up de login dentro do aplicativo Android (APK). Para enviar suas tarefas agora para o Google Calendar no celular, use o botão "Exportar para Agenda (.ics)" abaixo!',
+    };
+  }
+
+  return { supported: true };
+};
+
+function mapFirebaseAuthError(err: unknown): Error {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  const rawMsg = err instanceof Error ? err.message : String(err || '');
+
+  if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+    return new Error(
+      'Este endereço não está autorizado para login direto por pop-up do Google. Use a exportação .ics abaixo para adicionar os estudos ao Google Calendar.'
+    );
+  }
+  if (code === 'auth/popup-blocked') {
+    return new Error(
+      'O navegador bloqueou a janela de login do Google. Libere os pop-ups deste site ou use a exportação .ics.'
+    );
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return new Error('O login com o Google foi cancelado antes de concluir.');
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('Sem conexão com a internet para conectar ao Google Calendar.');
+  }
+  if (code === 'auth/operation-not-supported-in-this-environment') {
+    return new Error(
+      'Login por pop-up não suportado neste ambiente. Use a exportação .ics abaixo para importar no Google Calendar.'
+    );
+  }
+  return err instanceof Error
+    ? err
+    : new Error('Não foi possível conectar ao Google Calendar.');
+}
+
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
+  const envStatus = getGoogleAuthEnvironmentStatus();
+  if (!envStatus.supported) {
+    throw new Error(
+      envStatus.reason || 'Login direto indisponível neste ambiente. Use a exportação .ics.'
+    );
+  }
+
   try {
     isSigningIn = true;
     const result = await signInWithPopup(auth, provider);
@@ -49,6 +129,8 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    throw mapFirebaseAuthError(err);
   } finally {
     isSigningIn = false;
   }

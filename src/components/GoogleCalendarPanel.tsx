@@ -3,7 +3,9 @@ import { User } from 'firebase/auth';
 import {
   Calendar,
   CheckCircle2,
+  Download,
   ExternalLink,
+  Info,
   LogOut,
   RefreshCw,
   Trash2,
@@ -11,6 +13,8 @@ import {
 } from 'lucide-react';
 import { CalendarEventItem, StudyCard } from '../types/schedule';
 import { formatDateFull } from '../utils/dateUtils';
+import { getGoogleAuthEnvironmentStatus } from '../services/googleAuth';
+import { exportCardsToIcs } from '../services/googleCalendar';
 
 interface GoogleCalendarPanelProps {
   isOpen: boolean;
@@ -22,12 +26,14 @@ interface GoogleCalendarPanelProps {
   syncError: string | null;
   weekLabel: string;
   weekCards: StudyCard[];
+  allCards: StudyCard[];
   calendarEvents: CalendarEventItem[];
   onSignIn: () => void;
   onSignOut: () => void;
   onRefreshEvents: () => void;
   onConfirmSyncWeek: (startHour: number, durationMinutes: number) => void;
   onConfirmDeleteSyncedEvents: (eventIds: string[]) => void;
+  onNotify?: (message: string) => void;
 }
 
 type PendingAction =
@@ -45,12 +51,14 @@ export const GoogleCalendarPanel: React.FC<GoogleCalendarPanelProps> = ({
   syncError,
   weekLabel,
   weekCards,
+  allCards,
   calendarEvents,
   onSignIn,
   onSignOut,
   onRefreshEvents,
   onConfirmSyncWeek,
   onConfirmDeleteSyncedEvents,
+  onNotify,
 }) => {
   const [startHour, setStartHour] = useState(19);
   const [durationMinutes, setDurationMinutes] = useState(50);
@@ -58,19 +66,35 @@ export const GoogleCalendarPanel: React.FC<GoogleCalendarPanelProps> = ({
 
   if (!isOpen) return null;
 
+  const envStatus = getGoogleAuthEnvironmentStatus();
   const actionableWeekCards = weekCards.filter((c) => c.kind !== 'folga');
+  const actionableAllCards = allCards.filter((c) => c.kind !== 'folga');
   const syncedEventsInWeek = calendarEvents.filter((ev) =>
     Boolean(ev.extendedProperties?.private?.seducPlannerCardId)
   );
+
+  const handleExportIcs = (scope: 'week' | 'all') => {
+    const target = scope === 'week' ? actionableWeekCards : actionableAllCards;
+    const fileName =
+      scope === 'week' ? 'AgendaAtiva-semana.ics' : 'AgendaAtiva-cronograma-completo.ics';
+    const exported = exportCardsToIcs(target, startHour, durationMinutes, fileName);
+    if (exported > 0) {
+      onNotify?.(
+        `Arquivo .ics gerado com ${exported} atividade(s). Abra-o no celular para importar no Google Agenda.`
+      );
+    } else {
+      onNotify?.('Nenhuma tarefa válida encontrada para exportar.');
+    }
+  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="gcal-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-2 sm:p-4 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 px-2 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-4 backdrop-blur-[2px]"
     >
-      <div className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex max-h-[86dvh] w-full max-w-xl flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-800 dark:bg-slate-900">
         <div className="flex shrink-0 items-center justify-between border-b border-slate-200 px-4 py-3 sm:px-5 sm:py-4 dark:border-slate-800">
           <div className="flex items-center gap-2">
             <Calendar className="h-4 w-4 text-blue-600 dark:text-blue-400" />
@@ -100,54 +124,152 @@ export const GoogleCalendarPanel: React.FC<GoogleCalendarPanelProps> = ({
 
           {/* Account Authentication Section */}
           {!hasToken ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center dark:border-slate-800 dark:bg-slate-950/50">
-              <p className="text-sm font-medium text-slate-900 dark:text-white">
-                Conecte sua conta Google para sincronizar o cronograma
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                Visualize compromissos da sua agenda e envie suas metas semanais com lembretes automáticos.
-              </p>
+            <div className="space-y-4">
+              {envStatus.supported ? (
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-5 text-center dark:border-slate-800 dark:bg-slate-950/50">
+                  <p className="text-sm font-medium text-slate-900 dark:text-white">
+                    Conecte sua conta Google para sincronizar o cronograma
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Visualize compromissos da sua agenda e envie suas metas semanais com lembretes automáticos.
+                  </p>
 
-              <div className="mt-4 flex justify-center">
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  disabled={isLoggingIn}
-                  className="gsi-material-button"
-                >
-                  <div className="gsi-material-button-state" />
-                  <div className="gsi-material-button-content-wrapper">
-                    <div className="gsi-material-button-icon">
-                      <svg
-                        version="1.1"
-                        xmlns="http://www.w3.org/2000/svg"
-                        viewBox="0 0 48 48"
-                        style={{ display: 'block' }}
-                      >
-                        <path
-                          fill="#EA4335"
-                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-                        />
-                        <path
-                          fill="#4285F4"
-                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-                        />
-                        <path fill="none" d="M0 0h48v48H0z" />
-                      </svg>
-                    </div>
-                    <span className="gsi-material-button-contents">
-                      {isLoggingIn ? 'Conectando...' : 'Sign in with Google'}
-                    </span>
+                  <div className="mt-4 flex justify-center">
+                    <button
+                      type="button"
+                      onClick={onSignIn}
+                      disabled={isLoggingIn}
+                      className="gsi-material-button"
+                    >
+                      <div className="gsi-material-button-state" />
+                      <div className="gsi-material-button-content-wrapper">
+                        <div className="gsi-material-button-icon">
+                          <svg
+                            version="1.1"
+                            xmlns="http://www.w3.org/2000/svg"
+                            viewBox="0 0 48 48"
+                            style={{ display: 'block' }}
+                          >
+                            <path
+                              fill="#EA4335"
+                              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                            />
+                            <path
+                              fill="#4285F4"
+                              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                            />
+                            <path
+                              fill="#FBBC05"
+                              d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                            />
+                            <path
+                              fill="#34A853"
+                              d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                            />
+                            <path fill="none" d="M0 0h48v48H0z" />
+                          </svg>
+                        </div>
+                        <span className="gsi-material-button-contents">
+                          {isLoggingIn ? 'Conectando...' : 'Sign in with Google'}
+                        </span>
+                      </div>
+                    </button>
                   </div>
-                </button>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200 space-y-2">
+                  <div className="flex items-start gap-2">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-1">
+                      <p className="font-semibold">
+                        Importação direta para o Google Agenda no celular
+                      </p>
+                      <p className="leading-relaxed text-amber-800 dark:text-amber-300">
+                        {envStatus.reason}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="pt-1">
+                    <a
+                      href="https://ais-pre-gesysf52ky2u7f37yr6sdp-911823166382.us-east1.run.app"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 font-semibold text-blue-700 hover:underline dark:text-blue-400"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Ou abrir versão Web no navegador para sincronizar online</span>
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {/* Universal Offline .ICS Export (Works in APK, HTML file, and Web) */}
+              <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3 dark:border-slate-800 dark:bg-slate-900/70">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Enviar para Google Agenda / Calendário do celular (.ics)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Funciona offline no APK, no arquivo HTML e em qualquer aparelho. Ao abrir o arquivo baixado, o Google Agenda cria os eventos com alerta de 15 min antes.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Horário inicial dos estudos
+                    </label>
+                    <select
+                      value={startHour}
+                      onChange={(e) => setStartHour(Number(e.target.value))}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      {[6, 7, 8, 9, 13, 14, 18, 19, 20, 21].map((h) => (
+                        <option key={h} value={h}>
+                          {String(h).padStart(2, '0')}:00
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">
+                      Duração padrão por cartão
+                    </label>
+                    <select
+                      value={durationMinutes}
+                      onChange={(e) => setDurationMinutes(Number(e.target.value))}
+                      className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                    >
+                      <option value={30}>30 minutos</option>
+                      <option value={45}>45 minutos</option>
+                      <option value={50}>50 minutos</option>
+                      <option value={60}>60 minutos</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={actionableWeekCards.length === 0}
+                    onClick={() => handleExportIcs('week')}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-600 cursor-pointer"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Exportar esta semana ({actionableWeekCards.length})</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={actionableAllCards.length === 0}
+                    onClick={() => handleExportIcs('all')}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-medium text-slate-800 hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+                  >
+                    <Calendar className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Cronograma completo ({actionableAllCards.length})</span>
+                  </button>
+                </div>
               </div>
             </div>
           ) : (

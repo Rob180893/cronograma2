@@ -1357,6 +1357,7 @@ export default function App() {
         syncError={gcalError}
         weekLabel={currentWeek?.label || ''}
         weekCards={currentWeekCards}
+        allCards={cards}
         calendarEvents={calendarEvents}
         onSignIn={handleGoogleSignIn}
         onSignOut={handleGoogleSignOut}
@@ -1365,6 +1366,7 @@ export default function App() {
         }}
         onConfirmSyncWeek={handleConfirmSyncWeek}
         onConfirmDeleteSyncedEvents={handleConfirmDeleteSyncedEvents}
+        onNotify={(msg) => showToast(msg)}
       />
 
       <BackupModal

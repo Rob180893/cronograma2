@@ -59,7 +59,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 sm:gap-6 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 sm:gap-6 px-3.5 pt-[max(1.15rem,env(safe-area-inset-top))] pb-3 sm:px-6">
         {/* Zone 1: Schedule Switcher & Editable Title */}
         {isEditingTitle ? (
           <div className="flex flex-1 items-center gap-1 min-w-0 max-w-xs sm:max-w-sm">
@@ -202,12 +202,12 @@ export const TopBar: React.FC<TopBarProps> = ({
       {/* Mobile compact navigation row */}
       <nav
         aria-label="Navegação mobile"
-        className="flex md:hidden items-center justify-between gap-2 overflow-x-auto border-t border-slate-200 px-4 py-2 text-xs font-medium dark:border-slate-800"
+        className="flex md:hidden items-center justify-between gap-1 overflow-x-auto border-t border-slate-200 px-3 py-1.5 text-[11px] font-medium dark:border-slate-800"
       >
         <button
           type="button"
           onClick={() => onSelectView('schedule')}
-          className={`px-2 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+          className={`px-1.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
             activeView === 'schedule'
               ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
               : 'border-transparent text-slate-600 dark:text-slate-400'
@@ -218,7 +218,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => onSelectView('dashboard')}
-          className={`px-2 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
+          className={`px-1.5 py-1.5 whitespace-nowrap shrink-0 cursor-pointer border-b-2 ${
             activeView === 'dashboard'
               ? 'border-sky-500 text-sky-700 dark:border-sky-400 dark:text-sky-300'
               : 'border-transparent text-slate-600 dark:text-slate-400'
@@ -229,14 +229,14 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={onOpenCalendar}
-          className="px-2 py-1.5 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-1.5 py-1.5 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer"
         >
           Google Calendar
         </button>
         <button
           type="button"
           onClick={onOpenBackup}
-          className="px-2 py-1.5 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer"
+          className="px-1.5 py-1.5 text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0 cursor-pointer"
         >
           Backup
         </button>
