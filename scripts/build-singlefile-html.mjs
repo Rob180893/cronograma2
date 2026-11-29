@@ -70,7 +70,7 @@ const scriptPayload = [
 html = html.replace(/<\/body>/i, () => `    ${scriptPayload}\n  </body>`);
 
 fs.mkdirSync(outDir, { recursive: true });
-const outFile = path.join(outDir, 'seduc-ma-planner.html');
+const outFile = path.join(outDir, 'AgendaAtiva.html');
 fs.writeFileSync(outFile, html, 'utf8');
 
 const sizeMb = (fs.statSync(outFile).size / (1024 * 1024)).toFixed(2);

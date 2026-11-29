@@ -21,10 +21,10 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'SEDUC-MA Cronograma Semanal',
-          short_name: 'SEDUC-MA',
+          name: 'AgendaAtiva',
+          short_name: 'AgendaAtiva',
           description:
-            'Planejador semanal interativo de estudos para Professor de Matemática SEDUC-MA.',
+            'AgendaAtiva: planejador semanal interativo de estudos com revisões espaçadas, cronômetro e importação de PDF.',
           theme_color: '#213664',
           background_color: '#f8fafc',
           display: 'standalone',

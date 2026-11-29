@@ -434,7 +434,7 @@ export default function App() {
       'Notification' in window &&
       Notification.permission === 'granted'
     ) {
-      new Notification('SEDUC-MA Cronograma de Estudos', {
+      new Notification('AgendaAtiva', {
         body: `Você tem ${todayPendingCards.length} tarefa(s) para hoje e ${overdueCards.length} pendência(s) atrasada(s).`,
       });
     }

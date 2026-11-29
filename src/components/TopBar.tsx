@@ -102,17 +102,25 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
         ) : (
-          <div className="group flex items-center gap-1 min-w-0">
-            <button
-              type="button"
-              onClick={onOpenSchedules}
-              title="Trocar, criar novo cronograma ou importar PDF"
-              className="inline-flex items-center gap-2 rounded-xl px-2 py-1 -ml-2 hover:bg-sky-50/80 dark:hover:bg-slate-800 transition-colors min-w-0 cursor-pointer"
-            >
+          <div className="group flex items-center gap-1.5 min-w-0">
+            <span className="hidden lg:inline-flex items-center gap-1.5 pr-2.5 mr-0.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
                 <Layers className="h-3.5 w-3.5" />
               </span>
-              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[270px]">
+              <span className="font-display text-sm font-bold tracking-tight text-sky-700 dark:text-sky-300">
+                AgendaAtiva
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={onOpenSchedules}
+              title="AgendaAtiva — Trocar, criar novo cronograma ou importar PDF"
+              className="inline-flex items-center gap-2 rounded-xl px-2 py-1 -ml-2 lg:ml-0 hover:bg-sky-50/80 dark:hover:bg-slate-800 transition-colors min-w-0 cursor-pointer"
+            >
+              <span className="flex lg:hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
+                <Layers className="h-3.5 w-3.5" />
+              </span>
+              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[240px]">
                 {scheduleTitle}
               </span>
               {schedulesCount > 1 && (

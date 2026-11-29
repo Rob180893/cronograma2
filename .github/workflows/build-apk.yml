@@ -35,8 +35,8 @@ jobs:
           node << 'EOF'
           const fs = require('fs');
           const cfg = {
-            appId: 'com.seducma.planner',
-            appName: 'SEDUC-MA Planner',
+            appId: 'com.agendaativa.planner',
+            appName: 'AgendaAtiva',
             webDir: 'dist',
             plugins: {
               StatusBar: {
@@ -159,7 +159,7 @@ jobs:
             if (mainActivityPath) {
               const orig = fs.readFileSync(mainActivityPath, 'utf8');
               const pkgMatch = orig.match(/package\s+([^;]+);/);
-              const pkgLine = pkgMatch ? pkgMatch[0] : 'package com.seducma.planner;';
+              const pkgLine = pkgMatch ? pkgMatch[0] : 'package com.agendaativa.planner;';
               const patched = [
                 pkgLine,
                 '',
@@ -228,11 +228,11 @@ jobs:
       - name: Enviar APK como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: seduc-ma-planner-apk
+          name: AgendaAtiva-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Enviar HTML único como artefato
         uses: actions/upload-artifact@v4
         with:
-          name: seduc-ma-planner-html
-          path: dist-html/seduc-ma-planner.html
+          name: AgendaAtiva-html
+          path: dist-html/AgendaAtiva.html
