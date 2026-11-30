@@ -17,6 +17,7 @@ import {
   SUBJECT_META,
 } from '../types/schedule';
 import { DAY_NAMES_SHORT_PT, formatDateShort, formatHoursMinutes } from '../utils/dateUtils';
+import { parseMaterialReferences } from '../utils/materialFormat';
 
 interface StudyCardItemProps {
   card: StudyCard;
@@ -81,6 +82,7 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       : null;
   const meta = colorMeta ? { ...baseMeta, ...colorMeta } : baseMeta;
   const displaySubjectLabel = card.subjectLabel?.trim() || baseMeta.label;
+  const formattedMaterials = parseMaterialReferences(card.materialPdf, card.materialVideo);
   const isRevision =
     card.kind === 'rev_24h' ||
     card.kind === 'rev_7d' ||
@@ -243,7 +245,7 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       {/* Main Topic Title */}
       {card.title && (
         <h4
-          className={`mt-1.5 text-[13px] font-medium leading-snug break-normal ${
+          className={`mt-1.5 text-[13px] font-medium leading-snug break-normal whitespace-pre-line ${
             card.completed
               ? 'text-slate-400 line-through dark:text-slate-500'
               : 'text-slate-900 dark:text-slate-100'
@@ -254,15 +256,29 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       )}
 
       {/* PDF / Video study reference text */}
-      {(card.materialPdf || card.materialVideo) && (
-        <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 break-normal">
-          {card.materialPdf && <p>PDF: {card.materialPdf}</p>}
-          {card.materialVideo && <p>Vídeo: {card.materialVideo}</p>}
+      {(formattedMaterials.pdfLines.length > 0 || formattedMaterials.videoLines.length > 0) && (
+        <div className="mt-1.5 space-y-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400 break-normal">
+          {formattedMaterials.pdfLines.map((line, idx) => (
+            <p key={`pdf-${idx}`} className="flex items-start gap-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                PDF:
+              </span>
+              <span>{line}</span>
+            </p>
+          ))}
+          {formattedMaterials.videoLines.map((line, idx) => (
+            <p key={`vid-${idx}`} className="flex items-start gap-1">
+              <span className="font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                Vídeo:
+              </span>
+              <span>{line}</span>
+            </p>
+          ))}
         </div>
       )}
 
       {card.notes && (
-        <p className="mt-1.5 text-[11px] italic break-normal text-slate-500 dark:text-slate-400">
+        <p className="mt-1.5 text-[11px] italic break-normal whitespace-pre-line text-slate-500 dark:text-slate-400">
           {card.notes}
         </p>
       )}

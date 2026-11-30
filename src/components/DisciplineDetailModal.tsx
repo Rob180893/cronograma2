@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { SimuladoScore, StudyCard, SubjectKey } from '../types/schedule';
 import { formatDateFull, formatHoursMinutes } from '../utils/dateUtils';
+import { parseMaterialReferences } from '../utils/materialFormat';
 
 export interface DisciplineSelection {
   key: string;
@@ -261,6 +262,7 @@ export const DisciplineDetailModal: React.FC<DisciplineDetailModalProps> = ({
                 const isOverdue = !card.completed && card.date < todayIso;
                 const qTotal = card.questionsTotal || 0;
                 const qCorrect = Math.min(qTotal, card.questionsCorrect || 0);
+                const mats = parseMaterialReferences(card.materialPdf, card.materialVideo);
                 return (
                   <div
                     key={card.id}
@@ -321,14 +323,24 @@ export const DisciplineDetailModal: React.FC<DisciplineDetailModalProps> = ({
                             {card.title || card.kindLabel}
                           </p>
 
-                          {(card.materialPdf || card.materialVideo) && (
-                            <div className="space-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              {card.materialPdf && (
-                                <p className="break-normal">PDF: {card.materialPdf}</p>
-                              )}
-                              {card.materialVideo && (
-                                <p className="break-normal">Vídeo: {card.materialVideo}</p>
-                              )}
+                          {(mats.pdfLines.length > 0 || mats.videoLines.length > 0) && (
+                            <div className="space-y-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400 break-normal">
+                              {mats.pdfLines.map((line, idx) => (
+                                <p key={`pdf-${idx}`}>
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                    PDF:
+                                  </span>{' '}
+                                  {line}
+                                </p>
+                              ))}
+                              {mats.videoLines.map((line, idx) => (
+                                <p key={`vid-${idx}`}>
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">
+                                    Vídeo:
+                                  </span>{' '}
+                                  {line}
+                                </p>
+                              ))}
                             </div>
                           )}
 

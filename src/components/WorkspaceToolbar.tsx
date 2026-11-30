@@ -37,6 +37,7 @@ interface WorkspaceToolbarProps {
   onOpenNotifications: () => void;
   timerRunning: boolean;
   timerDisplaySeconds: number;
+  activeBreakSuggested?: boolean;
   onOpenTimer: () => void;
   showWeekControls: boolean;
 }
@@ -62,6 +63,7 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   onOpenNotifications,
   timerRunning,
   timerDisplaySeconds,
+  activeBreakSuggested = false,
   onOpenTimer,
   showWeekControls,
 }) => {
@@ -151,21 +153,35 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
             <button
               type="button"
               onClick={onOpenTimer}
+              title={
+                activeBreakSuggested
+                  ? '50 minutos contínuos: faça um alongamento de 5 minutos!'
+                  : 'Abrir cronômetro de estudos'
+              }
               className={`inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                timerRunning
-                  ? 'border-emerald-600 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-xs hover:from-emerald-600 hover:to-teal-600'
-                  : 'border-emerald-300 bg-emerald-50 text-emerald-800 shadow-2xs hover:bg-emerald-100 dark:border-emerald-600/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80'
+                activeBreakSuggested
+                  ? 'border-amber-500 bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-xs hover:from-amber-600 hover:to-orange-600'
+                  : timerRunning
+                    ? 'border-emerald-600 bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow-xs hover:from-emerald-600 hover:to-teal-600'
+                    : 'border-emerald-300 bg-emerald-50 text-emerald-800 shadow-2xs hover:bg-emerald-100 dark:border-emerald-600/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:hover:bg-emerald-950/80'
               }`}
             >
               <Timer
                 className={`h-4 w-4 ${
-                  timerRunning ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'
+                  timerRunning || activeBreakSuggested
+                    ? 'text-white'
+                    : 'text-emerald-600 dark:text-emerald-400'
                 }`}
                 aria-hidden="true"
               />
               <span className={timerRunning ? 'font-mono-tabular font-semibold' : ''}>
                 {timerRunning ? formatDuration(timerDisplaySeconds) : 'Cronômetro'}
               </span>
+              {activeBreakSuggested && (
+                <span className="rounded bg-white/25 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">
+                  Pausa
+                </span>
+              )}
             </button>
 
             <button

@@ -2,7 +2,6 @@ import React, { useRef, useState } from 'react';
 import {
   Download,
   FileSpreadsheet,
-  FileText,
   History,
   RotateCcw,
   Save,
@@ -19,10 +18,8 @@ interface BackupModalProps {
   lastAutoBackupTime: string | null;
   onExportJson: () => void;
   onExportCsv: () => void;
-  onOpenImportPdf: () => void;
   onCreateManualSnapshot: () => void;
   onRestoreBackup: (payload: ScheduleBackupPayload) => void;
-  onResetToDefault: () => void;
 }
 
 export const BackupModal: React.FC<BackupModalProps> = ({
@@ -32,15 +29,12 @@ export const BackupModal: React.FC<BackupModalProps> = ({
   lastAutoBackupTime,
   onExportJson,
   onExportCsv,
-  onOpenImportPdf,
   onCreateManualSnapshot,
   onRestoreBackup,
-  onResetToDefault,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [importPreview, setImportPreview] = useState<ScheduleBackupPayload | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
-  const [confirmReset, setConfirmReset] = useState(false);
 
   if (!isOpen) return null;
 
@@ -74,7 +68,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
             id="backup-modal-title"
             className="font-display text-base font-semibold text-slate-900 dark:text-white"
           >
-            Exportação, Importação e Backup Automático
+            Backup e Restauração
           </h2>
           <button
             type="button"
@@ -87,8 +81,8 @@ export const BackupModal: React.FC<BackupModalProps> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-5">
-          {/* Export / Import Actions */}
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {/* Backup Actions */}
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
             <button
               type="button"
               onClick={onExportJson}
@@ -113,19 +107,7 @@ export const BackupModal: React.FC<BackupModalProps> = ({
               className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700 cursor-pointer"
             >
               <Upload className="h-4 w-4 text-slate-600 dark:text-slate-300" />
-              <span>Importar Backup (.json)</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onOpenImportPdf();
-              }}
-              className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-3 py-2.5 text-xs font-medium text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-600 cursor-pointer"
-            >
-              <FileText className="h-4 w-4" />
-              <span>Importar Cronograma (PDF)</span>
+              <span>Restaurar Backup (.json)</span>
             </button>
 
             <input
@@ -236,50 +218,6 @@ export const BackupModal: React.FC<BackupModalProps> = ({
                     </button>
                   </div>
                 ))}
-              </div>
-            )}
-          </div>
-
-          {/* Reset Schedule Option */}
-          <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
-            {!confirmReset ? (
-              <div className="flex items-center justify-between">
-                <span className="text-xs text-slate-500 dark:text-slate-400">
-                  Deseja restaurar o cronograma original do PDF?
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 cursor-pointer"
-                >
-                  Restaurar padrão SEDUC-MA
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2.5 dark:border-rose-900 dark:bg-rose-950/40">
-                <span className="text-xs text-rose-800 dark:text-rose-200">
-                  Isso restaurará todas as datas e cartões originais do PDF.
-                </span>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="rounded px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-white dark:text-slate-300 cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetToDefault();
-                      setConfirmReset(false);
-                      onClose();
-                    }}
-                    className="rounded bg-rose-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-rose-700 cursor-pointer"
-                  >
-                    Confirmar
-                  </button>
-                </div>
               </div>
             )}
           </div>

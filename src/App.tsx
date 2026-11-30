@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Bell, BookOpen, X } from 'lucide-react';
-import { createInitialScheduleCards } from './data/seducMaSchedule';
+import { Bell, BookOpen, Coffee, X } from 'lucide-react';
 import {
   AutoBackupSnapshot,
   CalendarEventItem,
@@ -31,7 +30,6 @@ import {
   buildBackupPayload,
   createAutoBackupSnapshot,
   createBlankSchedule,
-  createDefaultSeducSchedule,
   createExampleGuideSchedule,
   DEFAULT_SCHEDULE_TITLE,
   downloadCsvFile,
@@ -66,7 +64,7 @@ import { StudyTimer, TimerMode } from './components/StudyTimer';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { GoogleCalendarPanel } from './components/GoogleCalendarPanel';
 import { BackupModal } from './components/BackupModal';
-import { ScheduleManagerModal } from './components/ScheduleManagerModal';
+import { ScheduleManagerModal, ScheduleModalMode } from './components/ScheduleManagerModal';
 import { ImportPdfModal, PdfImportDestination } from './components/ImportPdfModal';
 import { CopyWeekModal } from './components/CopyWeekModal';
 import { DisciplineManagerModal } from './components/DisciplineManagerModal';
@@ -96,6 +94,9 @@ function playTimerChime() {
     // ignore audio restrictions
   }
 }
+
+const ACTIVE_BREAK_THRESHOLD_SECONDS = 50 * 60; // 50 minutes of continuous study
+const ACTIVE_BREAK_DURATION_SECONDS = 5 * 60; // 5-minute stretch break
 
 export default function App() {
   const todayIso = getTodayIso();
@@ -232,13 +233,12 @@ export default function App() {
   }, [cards, activeSchedule.isDefaultTemplate, activeSchedule.anchorDate]);
 
   const [selectedWeekIndex, setSelectedWeekIndex] = useState<number>(() => {
-    const initialState = loadSchedulesState();
-    const first =
-      initialState.schedules.find((s) => s.id === initialState.activeScheduleId) ||
-      initialState.schedules[0];
     const initialWeeks = getWeeksRange(
-      first.cards.map((c) => c.date),
-      { isDefaultTemplate: first.isDefaultTemplate, anchorDate: first.anchorDate }
+      activeSchedule.cards.map((c) => c.date),
+      {
+        isDefaultTemplate: activeSchedule.isDefaultTemplate,
+        anchorDate: activeSchedule.anchorDate,
+      }
     );
     const todayMonday = getMondayOfWeek(getTodayIso());
     const idx = initialWeeks.findIndex((w) => w.monday === todayMonday);
@@ -262,6 +262,7 @@ export default function App() {
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [scheduleManagerOpen, setScheduleManagerOpen] = useState(false);
+  const [scheduleModalMode, setScheduleModalMode] = useState<ScheduleModalMode>('manage');
   const [importPdfOpen, setImportPdfOpen] = useState(false);
   const [importPdfDestination, setImportPdfDestination] =
     useState<PdfImportDestination>('new');
@@ -368,6 +369,14 @@ export default function App() {
   const [timerRunning, setTimerRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [linkedTimerCardId, setLinkedTimerCardId] = useState<string | null>(null);
+  const [activeBreakEnabled, setActiveBreakEnabled] = useState(true);
+  const [continuousStudySeconds, setContinuousStudySeconds] = useState(0);
+  const [activeBreakSuggested, setActiveBreakSuggested] = useState(false);
+  const [isBreakActive, setIsBreakActive] = useState(false);
+  const [breakRunning, setBreakRunning] = useState(false);
+  const [breakSecondsRemaining, setBreakSecondsRemaining] = useState(
+    ACTIVE_BREAK_DURATION_SECONDS
+  );
 
   const targetSeconds =
     timerMode === 'pomodoro'
@@ -385,20 +394,113 @@ export default function App() {
     if (!timerRunning) return;
     const interval = window.setInterval(() => {
       setElapsedSeconds((prev) => {
-        const next = prev + 1;
-        if (timerMode !== 'stopwatch' && targetSeconds > 0 && next >= targetSeconds) {
-          setTimerRunning(false);
-          playTimerChime();
-          showToast('Tempo do cronômetro concluído! Salve sua sessão.');
+        if (timerMode !== 'stopwatch' && targetSeconds > 0 && prev >= targetSeconds) {
           return targetSeconds;
         }
-        return next;
+        return prev + 1;
       });
+      if (activeBreakEnabled && !activeBreakSuggested && !isBreakActive) {
+        setContinuousStudySeconds((prev) => prev + 1);
+      }
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [timerRunning, timerMode, targetSeconds, showToast]);
+  }, [
+    timerRunning,
+    timerMode,
+    targetSeconds,
+    activeBreakEnabled,
+    activeBreakSuggested,
+    isBreakActive,
+  ]);
 
-  const isTimerFullscreen = timerRunning && timerOpen;
+  useEffect(() => {
+    if (
+      timerRunning &&
+      timerMode !== 'stopwatch' &&
+      targetSeconds > 0 &&
+      elapsedSeconds >= targetSeconds
+    ) {
+      setTimerRunning(false);
+      playTimerChime();
+      showToast('Tempo do cronômetro concluído! Salve sua sessão.');
+    }
+  }, [timerRunning, timerMode, targetSeconds, elapsedSeconds, showToast]);
+
+  // Suggest 5-minute active break after 50 minutes of continuous study
+  useEffect(() => {
+    if (
+      activeBreakEnabled &&
+      !activeBreakSuggested &&
+      !isBreakActive &&
+      continuousStudySeconds >= ACTIVE_BREAK_THRESHOLD_SECONDS
+    ) {
+      setActiveBreakSuggested(true);
+      playTimerChime();
+      if (!timerOpen) {
+        showToast('50 min de estudo contínuo! Faça um alongamento de 5 minutos.');
+      }
+    }
+  }, [
+    continuousStudySeconds,
+    activeBreakEnabled,
+    activeBreakSuggested,
+    isBreakActive,
+    timerOpen,
+    showToast,
+  ]);
+
+  // 5-minute Active Break countdown
+  useEffect(() => {
+    if (!isBreakActive || !breakRunning) return;
+    const interval = window.setInterval(() => {
+      setBreakSecondsRemaining((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [isBreakActive, breakRunning]);
+
+  useEffect(() => {
+    if (isBreakActive && breakRunning && breakSecondsRemaining <= 0) {
+      setBreakRunning(false);
+      setIsBreakActive(false);
+      setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+      setContinuousStudySeconds(0);
+      setActiveBreakSuggested(false);
+      playTimerChime();
+      showToast('Pausa ativa de 5 minutos concluída! Você já pode retomar o estudo.');
+    }
+  }, [isBreakActive, breakRunning, breakSecondsRemaining, showToast]);
+
+  const handleStartActiveBreak = () => {
+    setTimerRunning(false);
+    setActiveBreakSuggested(false);
+    setContinuousStudySeconds(0);
+    setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    setIsBreakActive(true);
+    setBreakRunning(true);
+    setTimerOpen(true);
+  };
+
+  const handleDismissBreakSuggestion = () => {
+    setActiveBreakSuggested(false);
+    setContinuousStudySeconds(0);
+  };
+
+  const handleFinishActiveBreak = (resumeStudy: boolean) => {
+    setBreakRunning(false);
+    setIsBreakActive(false);
+    setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    setContinuousStudySeconds(0);
+    setActiveBreakSuggested(false);
+    if (resumeStudy) {
+      if (timerMode !== 'stopwatch' && targetSeconds > 0 && elapsedSeconds >= targetSeconds) {
+        showToast('Ciclo atual já concluído. Salve sua sessão ou zere para iniciar outro.');
+      } else {
+        setTimerRunning(true);
+      }
+    }
+  };
+
+  const isTimerFullscreen = (timerRunning || isBreakActive) && timerOpen;
 
   useEffect(() => {
     if (isTimerFullscreen) {
@@ -440,6 +542,11 @@ export default function App() {
 
     setTimerRunning(false);
     setElapsedSeconds(0);
+    setContinuousStudySeconds(0);
+    setActiveBreakSuggested(false);
+    setIsBreakActive(false);
+    setBreakRunning(false);
+    setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
     showToast('Tempo registrado no seu painel de desempenho.');
   };
 
@@ -747,9 +854,27 @@ export default function App() {
     }
 
     let toRemove = Math.abs(delta);
-    return prevLogs
+    // Deduct from manual logs first, then any remaining logs tied to this card
+    const afterManual = prevLogs
       .map((log) => {
         if (toRemove <= 0 || log.cardId !== card.id || log.mode !== 'manual') {
+          return log;
+        }
+        if (log.durationSeconds <= toRemove) {
+          toRemove -= log.durationSeconds;
+          return null;
+        }
+        const remaining = log.durationSeconds - toRemove;
+        toRemove = 0;
+        return { ...log, durationSeconds: remaining };
+      })
+      .filter((log): log is StudySessionLog => log !== null);
+
+    if (toRemove <= 0) return afterManual;
+
+    return afterManual
+      .map((log) => {
+        if (toRemove <= 0 || log.cardId !== card.id) {
           return log;
         }
         if (log.durationSeconds <= toRemove) {
@@ -1073,6 +1198,7 @@ export default function App() {
 
   const handleDeleteCard = (id: string) => {
     setCards((prev) => prev.filter((c) => c.id !== id));
+    setSessionLogs((prev) => prev.filter((l) => l.cardId !== id));
     if (linkedTimerCardId === id) setLinkedTimerCardId(null);
     showToast('Tarefa removida.');
   };
@@ -1187,16 +1313,6 @@ export default function App() {
     }));
     selectBestWeekForSchedule(nextSched);
     showToast(`Modelo com exemplos “${nextSched.title}” criado.`);
-  };
-
-  const handleCreateFromDefault = (title: string) => {
-    const nextSched = createDefaultSeducSchedule(title);
-    setSchedulesState((prev) => ({
-      schedules: [...prev.schedules, nextSched],
-      activeScheduleId: nextSched.id,
-    }));
-    selectBestWeekForSchedule(nextSched);
-    showToast(`Novo cronograma “${nextSched.title}” criado.`);
   };
 
   const handleDuplicateSchedule = (id: string) => {
@@ -1375,11 +1491,22 @@ export default function App() {
       const nextActiveId = payload.schedules.some((s) => s.id === payload.activeScheduleId)
         ? (payload.activeScheduleId as string)
         : payload.schedules[0].id;
+      const restoredActive =
+        payload.schedules.find((s) => s.id === nextActiveId) || payload.schedules[0];
       setSchedulesState({
         schedules: payload.schedules,
         activeScheduleId: nextActiveId,
       });
+      selectBestWeekForSchedule(restoredActive);
     } else {
+      const updatedActive: StudySchedule = {
+        ...activeSchedule,
+        title: payload.scheduleTitle || activeSchedule.title,
+        cards: payload.cards,
+        simulados: payload.simulados,
+        sessionLogs: payload.sessionLogs,
+        customDisciplines: payload.customDisciplines ?? activeSchedule.customDisciplines ?? [],
+      };
       updateActiveSchedule((s) => ({
         ...s,
         title: payload.scheduleTitle || s.title,
@@ -1388,25 +1515,10 @@ export default function App() {
         sessionLogs: payload.sessionLogs,
         customDisciplines: payload.customDisciplines ?? s.customDisciplines ?? [],
       }));
+      selectBestWeekForSchedule(updatedActive);
     }
     if (payload.theme) setTheme(payload.theme);
     showToast('Backup restaurado com sucesso.');
-  };
-
-  const handleResetToDefault = () => {
-    const fresh = createInitialScheduleCards();
-    updateActiveSchedule((s) => ({
-      ...s,
-      title: DEFAULT_SCHEDULE_TITLE,
-      isDefaultTemplate: true,
-      isExampleTemplate: false,
-      cards: fresh,
-      simulados: [],
-      sessionLogs: [],
-      customDisciplines: [],
-    }));
-    setSelectedWeekIndex(0);
-    showToast('Cronograma restaurado para o padrão original SEDUC-MA.');
   };
 
   const currentTimerDisplaySeconds =
@@ -1431,7 +1543,18 @@ export default function App() {
           setScheduleTitle(nextTitle);
           showToast('Nome do cronograma atualizado.');
         }}
-        onOpenSchedules={() => setScheduleManagerOpen(true)}
+        onOpenSchedules={() => {
+          setScheduleModalMode('manage');
+          setScheduleManagerOpen(true);
+        }}
+        onOpenNewSchedule={() => {
+          setScheduleModalMode('create');
+          setScheduleManagerOpen(true);
+        }}
+        onOpenImportPdfNew={() => {
+          setImportPdfDestination('new');
+          setImportPdfOpen(true);
+        }}
         activeView={activeView}
         onSelectView={setActiveView}
         onOpenCalendar={() => setCalendarOpen(true)}
@@ -1465,9 +1588,45 @@ export default function App() {
         onOpenNotifications={() => setNotificationsOpen(true)}
         timerRunning={timerRunning}
         timerDisplaySeconds={currentTimerDisplaySeconds}
+        activeBreakSuggested={activeBreakSuggested}
         onOpenTimer={() => setTimerOpen(true)}
         showWeekControls={activeView === 'schedule'}
       />
+
+      {/* Visual Active Break Strip when Timer is Minimized */}
+      {!timerOpen && activeBreakSuggested && !isBreakActive && (
+        <div
+          role="alert"
+          className="border-b border-emerald-300 bg-emerald-50/95 dark:border-emerald-800/70 dark:bg-emerald-950/50"
+        >
+          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
+            <div className="flex items-center gap-2 text-emerald-950 dark:text-emerald-100">
+              <Coffee className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+              <span>
+                <strong className="font-semibold">50 min de estudo contínuo!</strong> Sugestão de
+                pausa ativa: faça um alongamento de 5 minutos.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 ml-auto">
+              <button
+                type="button"
+                onClick={handleStartActiveBreak}
+                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 cursor-pointer"
+              >
+                <Coffee className="h-3 w-3" />
+                <span>Iniciar pausa (5 min)</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleDismissBreakSuggestion}
+                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 cursor-pointer"
+              >
+                Dispensar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* First-Time Onboarding Model Banner */}
       {activeSchedule.isExampleTemplate &&
@@ -1480,36 +1639,17 @@ export default function App() {
                 <span>
                   <strong className="font-semibold">Modelo de exemplo:</strong> estes cartões
                   mostram como preencher matérias, vídeos, PDFs, questões e revisões. Edite
-                  livremente ou crie seu próprio cronograma.
+                  livremente ou use <strong>Novo cronograma</strong> / <strong>Importar PDF</strong> no topo.
                 </span>
               </div>
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImportPdfDestination('new');
-                    setImportPdfOpen(true);
-                  }}
-                  className="rounded-md border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-200 dark:hover:bg-sky-950 cursor-pointer"
-                >
-                  Importar PDF
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScheduleManagerOpen(true)}
-                  className="rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600 cursor-pointer"
-                >
-                  Criar em branco
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExampleBannerDismissed(true)}
-                  aria-label="Ocultar orientação do modelo"
-                  className="text-sky-700 hover:text-sky-950 dark:text-sky-300 dark:hover:text-white cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setExampleBannerDismissed(true)}
+                aria-label="Ocultar orientação do modelo"
+                className="ml-auto text-sky-700 hover:text-sky-950 dark:text-sky-300 dark:hover:text-white cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
         )}
@@ -1686,9 +1826,31 @@ export default function App() {
         onReset={() => {
           setTimerRunning(false);
           setElapsedSeconds(0);
+          setContinuousStudySeconds(0);
+          setActiveBreakSuggested(false);
+          setIsBreakActive(false);
+          setBreakRunning(false);
+          setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
           exitImmersiveMode();
         }}
         onSaveSession={handleSaveTimerSession}
+        activeBreakEnabled={activeBreakEnabled}
+        onToggleActiveBreakEnabled={(enabled) => {
+          setActiveBreakEnabled(enabled);
+          if (!enabled) {
+            setActiveBreakSuggested(false);
+          }
+        }}
+        continuousStudySeconds={continuousStudySeconds}
+        activeBreakThresholdSeconds={ACTIVE_BREAK_THRESHOLD_SECONDS}
+        activeBreakSuggested={activeBreakSuggested}
+        isBreakActive={isBreakActive}
+        breakRunning={breakRunning}
+        breakSecondsRemaining={breakSecondsRemaining}
+        onStartBreak={handleStartActiveBreak}
+        onToggleBreakRun={() => setBreakRunning((r) => !r)}
+        onFinishBreak={handleFinishActiveBreak}
+        onDismissBreakSuggestion={handleDismissBreakSuggestion}
       />
 
       <NotificationsPanel
@@ -1755,31 +1917,22 @@ export default function App() {
           downloadCsvFile(cards, scheduleTitle);
           showToast('Planilha CSV exportada.');
         }}
-        onOpenImportPdf={() => {
-          setImportPdfDestination('new');
-          setImportPdfOpen(true);
-        }}
         onCreateManualSnapshot={() => {
           runAutoBackup('Ponto de restauração manual');
           showToast('Novo ponto de backup salvo.');
         }}
         onRestoreBackup={handleRestoreBackup}
-        onResetToDefault={handleResetToDefault}
       />
 
       <ScheduleManagerModal
         isOpen={scheduleManagerOpen}
+        mode={scheduleModalMode}
         schedules={schedulesState.schedules}
         activeScheduleId={schedulesState.activeScheduleId}
         onClose={() => setScheduleManagerOpen(false)}
         onSelectSchedule={handleSelectSchedule}
         onCreateBlankSchedule={handleCreateBlankSchedule}
         onCreateFromExample={handleCreateFromExample}
-        onCreateFromDefault={handleCreateFromDefault}
-        onOpenImportPdfNew={() => {
-          setImportPdfDestination('new');
-          setImportPdfOpen(true);
-        }}
         onDuplicateSchedule={handleDuplicateSchedule}
         onRenameSchedule={handleRenameSchedule}
         onDeleteSchedule={handleDeleteSchedule}

@@ -1,6 +1,7 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import { StudyCard, SubjectKey, SUBJECT_META, TaskKind } from '../types/schedule';
 import { addDaysIso, getDayIndexMonFirst, getMondayOfWeek } from '../utils/dateUtils';
+import { parseMaterialReferences } from '../utils/materialFormat';
 
 function resolvePdfWorkerSrc(): string {
   const inlineWorkerB64 =
@@ -259,6 +260,7 @@ export function buildStudyCardsFromExtracted(
 
     const isFolga = subject === 'folga' || kind === 'folga';
     const isSimuladoOrFolga = isFolga || subject === 'simulado' || kind === 'prova';
+    const mats = parseMaterialReferences(t.materialPdf, t.materialVideo);
 
     return {
       id: `${prefix}-${timestamp}-${index}`,
@@ -268,10 +270,10 @@ export function buildStudyCardsFromExtracted(
       kind,
       kindLabel,
       title: t.title || (isFolga ? 'Descanso programado' : subjectLabel),
-      materialPdf: t.materialPdf || undefined,
-      materialVideo: t.materialVideo || undefined,
-      hasVideo: isSimuladoOrFolga ? false : Boolean(t.hasVideo),
-      hasPdf: isSimuladoOrFolga ? false : Boolean(t.hasPdf),
+      materialPdf: mats.materialPdf,
+      materialVideo: mats.materialVideo,
+      hasVideo: isSimuladoOrFolga ? false : Boolean(t.hasVideo || mats.materialVideo),
+      hasPdf: isSimuladoOrFolga ? false : Boolean(t.hasPdf || mats.materialPdf),
       hasQuestions: isSimuladoOrFolga ? false : Boolean(t.hasQuestions),
       videoDone: false,
       pdfDone: false,
@@ -495,30 +497,63 @@ function parseSeducTablePages(
   let prevPageSubjectKeys = new Set<string>();
 
   const emitTasksForRow = (row: SeducAulaRow, date: string) => {
+    const firstLinePipeIdx = row.lines[0]?.indexOf('|') ?? -1;
     const joined = row.lines.join('\n');
-    const firstPipeIdx = joined.indexOf('|');
-    const rawBodyText = firstPipeIdx >= 0 ? joined.slice(firstPipeIdx + 1).trim() : joined.trim();
+    const rawBodyText =
+      firstLinePipeIdx >= 0 ? joined.slice(firstLinePipeIdx + 1).trim() : joined.trim();
     const bodyText = rawBodyText
-      .replace(/\s+(?=(?:t[óo]pico\s+novo|rev\.?\s*\d+\s*[hd]|revis[ãa]o\s*(?:24\s*h|7\s*d(?:ias?)?|15\s*d(?:ias?)?|30\s*d(?:ias?)?|60\s*d(?:ias?)?))\s*[:\-])/gi, '\n')
-      .replace(/\s+(?=material\s*:)/gi, '\n');
+      .replace(
+        /\s+(?=(?:t[óo]pico\s+novo|rev\.?\s*\d+\s*[hd]|revis[ãa]o\s*(?:24\s*h|7\s*d(?:ias?)?|15\s*d(?:ias?)?|30\s*d(?:ias?)?|60\s*d(?:ias?)?))\s*[:\-])/gi,
+        '\n'
+      )
+      .replace(/\s+(?=material\s*:)/gi, '\n')
+      .replace(/\s+(?=(?:pdf|v[íi]deoaula|v[íi]deo)\s*[:\-])/gi, '\n');
     const bodyLines = bodyText
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean);
 
-    // Split body into segments: Tópico novo, Revisão 24h/7d/15d/30d/60d, Material, or plain text
-    const segments: { type: 'novo' | 'rev' | 'material' | 'plain'; kind?: TaskKind; kindLabel?: string; text: string }[] = [];
+    interface RowTaskSegment {
+      type: 'novo' | 'rev' | 'plain';
+      kind?: TaskKind;
+      kindLabel?: string;
+      text: string;
+      materialLines: string[];
+    }
+
+    const taskSegs: RowTaskSegment[] = [];
+    const leadingMaterialLines: string[] = [];
+    let inMaterialSection = false;
+
+    const appendMaterialLine = (lineVal: string, isNewEntry: boolean) => {
+      const target =
+        taskSegs.length > 0 ? taskSegs[taskSegs.length - 1].materialLines : leadingMaterialLines;
+      if (isNewEntry || target.length === 0) {
+        target.push(lineVal);
+      } else {
+        target[target.length - 1] = `${target[target.length - 1]} ${lineVal}`.trim();
+      }
+    };
 
     for (const rawBLine of bodyLines) {
       const bLine = rawBLine.replace(/^sem\s+aula\s+nova\s*[-–|:]?\s*/i, '').trim();
       if (!bLine) {
         continue;
       }
+
       const novoMatch = bLine.match(/^t[óo]pico\s+novo\s*[:\-]\s*(.*)$/i);
       if (novoMatch) {
-        segments.push({ type: 'novo', kind: 'novo', kindLabel: 'Tópico novo', text: novoMatch[1].trim() });
+        taskSegs.push({
+          type: 'novo',
+          kind: 'novo',
+          kindLabel: 'Tópico novo',
+          text: novoMatch[1].trim(),
+          materialLines: [],
+        });
+        inMaterialSection = false;
         continue;
       }
+
       const revMatch = bLine.match(
         /^(?:rev\.?|revis[ãa]o)\s*(24\s*h|7\s*d(?:ias?)?|15\s*d(?:ias?)?|30\s*d(?:ias?)?|60\s*d(?:ias?)?)\s*[:\-]\s*(.*)$/i
       );
@@ -539,46 +574,47 @@ function parseSeducTablePages(
           rKind = 'rev_60d';
           rLabel = 'Revisão 60d';
         }
-        segments.push({ type: 'rev', kind: rKind, kindLabel: rLabel, text: revMatch[2].trim() });
-        continue;
-      }
-      const matMatch = bLine.match(/^material\s*:\s*(.*)$/i);
-      if (matMatch) {
-        segments.push({ type: 'material', text: matMatch[1].trim() });
+        taskSegs.push({
+          type: 'rev',
+          kind: rKind,
+          kindLabel: rLabel,
+          text: revMatch[2].trim(),
+          materialLines: [],
+        });
+        inMaterialSection = false;
         continue;
       }
 
-      const lastSeg = segments[segments.length - 1];
-      if (lastSeg) {
-        lastSeg.text = `${lastSeg.text} ${bLine}`.trim();
+      const matMatch = bLine.match(/^material\s*:\s*(.*)$/i);
+      if (matMatch) {
+        inMaterialSection = true;
+        if (matMatch[1].trim()) {
+          appendMaterialLine(matMatch[1].trim(), true);
+        }
+        continue;
+      }
+
+      if (/^(?:pdf|v[íi]deoaula|v[íi]deo)\s*[:\-]/i.test(bLine)) {
+        inMaterialSection = true;
+        appendMaterialLine(bLine, true);
+        continue;
+      }
+
+      if (inMaterialSection) {
+        appendMaterialLine(bLine, false);
+        continue;
+      }
+
+      const lastTask = taskSegs[taskSegs.length - 1];
+      if (lastTask) {
+        lastTask.text = `${lastTask.text} ${bLine}`.trim();
       } else {
-        segments.push({ type: 'plain', text: bLine });
+        taskSegs.push({ type: 'plain', text: bLine, materialLines: [] });
       }
     }
 
-    // Parse Material: PDF: ... | Vídeo: ...
-    let materialPdf: string | undefined;
-    let materialVideo: string | undefined;
-    for (const seg of segments) {
-      if (seg.type !== 'material') continue;
-      const parts = seg.text.split('|').map((p) => p.trim());
-      for (const part of parts) {
-        const pMatch = part.match(/^pdf\s*[:\-]\s*(.+)$/i);
-        if (pMatch) {
-          const val = pMatch[1].trim();
-          if (!/sem\s+pdf\s+relacionado/i.test(val)) {
-            materialPdf = materialPdf ? `${materialPdf}; ${val}` : val;
-          }
-          continue;
-        }
-        const vMatch = part.match(/^v[íi]deo(?:aula)?\s*[:\-]\s*(.+)$/i);
-        if (vMatch) {
-          const val = vMatch[1].trim();
-          if (!/sem\s+v[íi]deo\s+relacionado/i.test(val)) {
-            materialVideo = materialVideo ? `${materialVideo}; ${val}` : val;
-          }
-        }
-      }
+    if (leadingMaterialLines.length > 0 && taskSegs.length > 0) {
+      taskSegs[0].materialLines = [...leadingMaterialLines, ...taskSegs[0].materialLines];
     }
 
     const matColNorm = stripAccents(row.materialColText);
@@ -587,9 +623,8 @@ function parseSeducTablePages(
     const isMatProva = matColNorm.includes('prova');
     const isMatPratica = matColNorm.includes('pratica');
 
-    const taskSegs = segments.filter((s) => s.type !== 'material');
     if (taskSegs.length === 0) {
-      // Fallback for plain subject rows like Simulado or Folga
+      const mats = parseMaterialReferences(leadingMaterialLines.join('\n'), undefined);
       const kind: TaskKind =
         row.subject === 'simulado' || isMatProva
           ? 'prova'
@@ -614,19 +649,19 @@ function parseSeducTablePages(
         kind,
         kindLabel,
         title: bodyText || row.subjectLabel,
-        materialPdf,
-        materialVideo,
-        hasVideo: kind === 'novo' && hasVideoCol,
-        hasPdf: kind === 'novo' && hasPdfCol,
+        materialPdf: mats.materialPdf,
+        materialVideo: mats.materialVideo,
+        hasVideo: kind === 'novo' && (hasVideoCol || Boolean(mats.materialVideo)),
+        hasPdf: kind === 'novo' && (hasPdfCol || Boolean(mats.materialPdf)),
         hasQuestions: kind !== 'folga' && kind !== 'prova' && kind !== 'pratica',
         estimatedMinutes: 0,
       });
       return;
     }
 
-    const hasNovoSeg = taskSegs.some((s) => s.type === 'novo');
-
     taskSegs.forEach((seg) => {
+      const mats = parseMaterialReferences(seg.materialLines.join('\n'), undefined);
+
       if (seg.type === 'novo') {
         extracted.push({
           date,
@@ -635,10 +670,10 @@ function parseSeducTablePages(
           kind: 'novo',
           kindLabel: 'Tópico novo',
           title: seg.text || row.subjectLabel,
-          materialPdf,
-          materialVideo,
-          hasVideo: hasVideoCol || Boolean(materialVideo),
-          hasPdf: hasPdfCol || Boolean(materialPdf),
+          materialPdf: mats.materialPdf,
+          materialVideo: mats.materialVideo,
+          hasVideo: hasVideoCol || Boolean(mats.materialVideo),
+          hasPdf: hasPdfCol || Boolean(mats.materialPdf),
           hasQuestions: true,
           estimatedMinutes: 0,
         });
@@ -650,10 +685,10 @@ function parseSeducTablePages(
           kind: seg.kind || 'rev_24h',
           kindLabel: seg.kindLabel || 'Revisão 24h',
           title: seg.text || row.subjectLabel,
-          materialPdf: hasNovoSeg ? undefined : materialPdf,
-          materialVideo: hasNovoSeg ? undefined : materialVideo,
-          hasVideo: false,
-          hasPdf: false,
+          materialPdf: mats.materialPdf,
+          materialVideo: mats.materialVideo,
+          hasVideo: Boolean(mats.materialVideo),
+          hasPdf: Boolean(mats.materialPdf),
           hasQuestions: true,
           estimatedMinutes: 0,
         });
@@ -681,10 +716,10 @@ function parseSeducTablePages(
           kind,
           kindLabel,
           title: seg.text || row.subjectLabel,
-          materialPdf,
-          materialVideo,
-          hasVideo: kind === 'novo' && hasVideoCol,
-          hasPdf: kind === 'novo' && hasPdfCol,
+          materialPdf: mats.materialPdf,
+          materialVideo: mats.materialVideo,
+          hasVideo: kind === 'novo' && (hasVideoCol || Boolean(mats.materialVideo)),
+          hasPdf: kind === 'novo' && (hasPdfCol || Boolean(mats.materialPdf)),
           hasQuestions: kind !== 'folga' && kind !== 'prova' && kind !== 'pratica',
           estimatedMinutes: 0,
         });
@@ -1455,29 +1490,41 @@ export async function parsePdfLocally(
       continue;
     }
 
-    const pdfLineMatch = line.match(/^(?:material\s+)?pdf\s*[:\-]\s*(.+)$/i);
+    if (/^material\s*:\s*$/i.test(line)) {
+      continue;
+    }
+
+    const pdfLineMatch = line.match(/^(?:material\s*:\s*)?pdf\s*[:\-]\s*(.+)$/i);
     if (pdfLineMatch && currentCard) {
-      const val = pdfLineMatch[1].trim();
-      if (/sem\s+pdf\s+relacionado/i.test(val)) {
-        currentCard.hasPdf = false;
-      } else {
+      const mats = parseMaterialReferences(line.replace(/^material\s*:\s*/i, ''), undefined);
+      if (mats.materialPdf) {
         currentCard.materialPdf = currentCard.materialPdf
-          ? `${currentCard.materialPdf}; ${val}`
-          : val;
+          ? `${currentCard.materialPdf}\n${mats.materialPdf}`
+          : mats.materialPdf;
         currentCard.hasPdf = true;
+      }
+      if (mats.materialVideo) {
+        currentCard.materialVideo = currentCard.materialVideo
+          ? `${currentCard.materialVideo}\n${mats.materialVideo}`
+          : mats.materialVideo;
+        currentCard.hasVideo = true;
       }
       continue;
     }
 
-    const videoLineMatch = line.match(/^(?:material\s+)?v[íi]deo(?:aula)?\s*[:\-]\s*(.+)$/i);
+    const videoLineMatch = line.match(/^(?:material\s*:\s*)?v[íi]deo(?:aula)?\s*[:\-]\s*(.+)$/i);
     if (videoLineMatch && currentCard) {
-      const val = videoLineMatch[1].trim();
-      if (/sem\s+v[íi]deo\s+relacionado/i.test(val)) {
-        currentCard.hasVideo = false;
-      } else {
+      const mats = parseMaterialReferences(undefined, line.replace(/^material\s*:\s*/i, ''));
+      if (mats.materialPdf) {
+        currentCard.materialPdf = currentCard.materialPdf
+          ? `${currentCard.materialPdf}\n${mats.materialPdf}`
+          : mats.materialPdf;
+        currentCard.hasPdf = true;
+      }
+      if (mats.materialVideo) {
         currentCard.materialVideo = currentCard.materialVideo
-          ? `${currentCard.materialVideo}; ${val}`
-          : val;
+          ? `${currentCard.materialVideo}\n${mats.materialVideo}`
+          : mats.materialVideo;
         currentCard.hasVideo = true;
       }
       continue;

@@ -12,6 +12,7 @@ import {
 } from '../types/schedule';
 import { formatDateFull, formatHoursMinutes } from '../utils/dateUtils';
 import { DisciplineSelection } from './DisciplineDetailModal';
+import { StudyEvolutionChart } from './StudyEvolutionChart';
 
 interface AnalyticsDashboardProps {
   cards: StudyCard[];
@@ -122,22 +123,30 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       })
       .filter((row) => row.total > 0);
 
-    const customGroups = new Map<string, StudyCard[]>();
+    const customGroups = new Map<string, { displayLabel: string; cards: StudyCard[] }>();
     customDisciplines.forEach((d) => {
-      if (!customGroups.has(d.name.trim())) {
-        customGroups.set(d.name.trim(), []);
+      const clean = d.name.trim();
+      const key = clean.toLowerCase();
+      if (clean && !customGroups.has(key)) {
+        customGroups.set(key, { displayLabel: clean, cards: [] });
       }
     });
     actionableCards
       .filter((c) => c.subject === 'personalizada')
       .forEach((c) => {
-        const label = (c.subjectLabel || SUBJECT_META.personalizada.label).trim();
-        const list = customGroups.get(label) || [];
-        list.push(c);
-        customGroups.set(label, list);
+        const clean = (c.subjectLabel || SUBJECT_META.personalizada.label).trim();
+        const key = clean.toLowerCase();
+        const existing = customGroups.get(key);
+        if (existing) {
+          existing.cards.push(c);
+        } else {
+          customGroups.set(key, { displayLabel: clean, cards: [c] });
+        }
       });
 
-    const customRows = Array.from(customGroups.entries()).map(([label, list]) => {
+    const customRows = Array.from(customGroups.entries()).map(([keyLower, group]) => {
+      const label = group.displayLabel;
+      const list = group.cards;
       const done = list.filter((c) => c.completed).length;
       const secs = list.reduce((s, c) => s + (c.trackedSeconds || 0), 0);
       const qTotal = list.reduce((s, c) => s + (c.questionsTotal || 0), 0);
@@ -148,12 +157,12 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       const qWrong = Math.max(0, qTotal - qCorrect);
       const qPct = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null;
       const matchedDisc = customDisciplines.find(
-        (d) => d.name.trim().toLowerCase() === label.toLowerCase()
+        (d) => d.name.trim().toLowerCase() === keyLower
       );
       const colorKey = list.find((c) => c.disciplineColor)?.disciplineColor || matchedDisc?.color;
       const colorMeta = colorKey ? DISCIPLINE_COLOR_META[colorKey] : null;
       return {
-        key: `custom-${label}`,
+        key: `custom-${keyLower}`,
         label,
         textClass: colorMeta?.textClass || SUBJECT_META.personalizada.textClass,
         dotClass: colorMeta?.dotClass || SUBJECT_META.personalizada.dotClass,
@@ -535,6 +544,13 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           </div>
         </section>
       </div>
+
+      {/* Weekly Study Evolution Bar Chart (Recharts) */}
+      <StudyEvolutionChart
+        cards={cards}
+        customDisciplines={customDisciplines}
+        sessionLogs={sessionLogs}
+      />
 
       {/* Bottom Section: Simulados Evolution + Study Sessions History */}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">

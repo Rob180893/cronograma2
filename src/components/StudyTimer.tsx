@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Minimize2, Pause, Play, RotateCcw, Save, X } from 'lucide-react';
+import { Coffee, Minimize2, Pause, Play, RotateCcw, Save, Sparkles, X } from 'lucide-react';
 import { StudyCard } from '../types/schedule';
 import { formatDuration } from '../utils/dateUtils';
 
@@ -23,6 +23,43 @@ interface StudyTimerProps {
   onToggleRun: () => void;
   onReset: () => void;
   onSaveSession: () => void;
+  activeBreakEnabled: boolean;
+  onToggleActiveBreakEnabled: (enabled: boolean) => void;
+  continuousStudySeconds: number;
+  activeBreakThresholdSeconds: number;
+  activeBreakSuggested: boolean;
+  isBreakActive: boolean;
+  breakRunning: boolean;
+  breakSecondsRemaining: number;
+  onStartBreak: () => void;
+  onToggleBreakRun: () => void;
+  onFinishBreak: (resumeStudy: boolean) => void;
+  onDismissBreakSuggestion: () => void;
+}
+
+function getActiveStretchPrompt(remainingSeconds: number): {
+  step: string;
+  instruction: string;
+} {
+  if (remainingSeconds > 200) {
+    return {
+      step: 'Passo 1 de 3 · Pescoço e ombros',
+      instruction:
+        'Levante-se da cadeira, gire os ombros devagar para trás e incline o pescoço suavemente para cada lado.',
+    };
+  }
+  if (remainingSeconds > 100) {
+    return {
+      step: 'Passo 2 de 3 · Costas e punhos',
+      instruction:
+        'Estique os braços acima da cabeça, alongue a coluna e faça movimentos leves com os punhos e dedos.',
+    };
+  }
+  return {
+    step: 'Passo 3 de 3 · Respiração e visão',
+    instruction:
+      'Beba um gole de água, respire fundo e olhe para um ponto distante para descansar os olhos da tela.',
+  };
 }
 
 export const StudyTimer: React.FC<StudyTimerProps> = ({
@@ -43,6 +80,18 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
   onToggleRun,
   onReset,
   onSaveSession,
+  activeBreakEnabled,
+  onToggleActiveBreakEnabled,
+  continuousStudySeconds,
+  activeBreakThresholdSeconds,
+  activeBreakSuggested,
+  isBreakActive,
+  breakRunning,
+  breakSecondsRemaining,
+  onStartBreak,
+  onToggleBreakRun,
+  onFinishBreak,
+  onDismissBreakSuggestion,
 }) => {
   const [controlsAwake, setControlsAwake] = useState(false);
 
@@ -83,6 +132,88 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
     onChangeCountdownSeconds(safeH * 3600 + safeM * 60 + safeS);
   };
 
+  const secondsUntilBreak = Math.max(0, activeBreakThresholdSeconds - continuousStudySeconds);
+
+  // Guided 5-minute Active Break Screen
+  if (isBreakActive) {
+    const stretch = getActiveStretchPrompt(breakSecondsRemaining);
+    const breakProgressPct = Math.min(
+      100,
+      Math.round(((300 - breakSecondsRemaining) / 300) * 100)
+    );
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Pausa ativa de alongamento"
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+      >
+        <div className="w-full max-w-md rounded-2xl border border-emerald-200/80 bg-white p-6 text-center shadow-2xl dark:border-emerald-800/70 dark:bg-slate-900">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950/70 dark:text-emerald-300">
+            <Coffee className="h-6 w-6" />
+          </div>
+          <h2 className="mt-3 font-display text-lg font-bold text-slate-900 dark:text-white">
+            Pausa Ativa · Alongamento
+          </h2>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            Seu tempo de estudo ({formatDuration(elapsedSeconds)}) está pausado com segurança.
+          </p>
+
+          <div className="mt-5 rounded-xl border border-emerald-200/70 bg-emerald-50/70 py-5 dark:border-emerald-900/60 dark:bg-emerald-950/25">
+            <div className="font-mono-tabular text-5xl font-bold tracking-tight text-emerald-800 dark:text-emerald-300">
+              {formatDuration(breakSecondsRemaining)}
+            </div>
+            <div className="mx-auto mt-3 h-1.5 w-44 overflow-hidden rounded-full bg-emerald-200/80 dark:bg-emerald-950">
+              <div
+                className="h-full bg-emerald-600 dark:bg-emerald-400 transition-all"
+                style={{ width: `${breakProgressPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-left dark:border-slate-800 dark:bg-slate-800/60">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>{stretch.step}</span>
+            </div>
+            <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-200">
+              {stretch.instruction}
+            </p>
+          </div>
+
+          <div className="mt-5 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={() => onFinishBreak(true)}
+              className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 cursor-pointer"
+            >
+              <Play className="h-4 w-4" />
+              <span>Concluir pausa e retomar estudo</span>
+            </button>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={onToggleBreakRun}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                {breakRunning ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                <span>{breakRunning ? 'Pausar' : 'Retomar'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onFinishBreak(false)}
+                className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <span>Voltar ao cronômetro</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // Distraction-free Pure Black Watermark Focus Screen when running
   if (isRunning) {
     return (
@@ -109,6 +240,46 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
             </p>
           )}
         </div>
+
+        {/* Visual Active Break Reminder after 50 minutes of continuous study */}
+        {activeBreakSuggested && (
+          <div
+            role="alert"
+            onClick={(e) => e.stopPropagation()}
+            className="mt-7 w-full max-w-md rounded-2xl border border-emerald-400/40 bg-emerald-950/85 p-4 text-left shadow-2xl backdrop-blur-md"
+          >
+            <div className="flex items-start gap-3">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-300">
+                <Coffee className="h-4.5 w-4.5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-white">
+                  50 minutos de estudo contínuo!
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-emerald-100/85">
+                  Sugestão: faça uma pausa ativa com alongamento de 5 minutos para manter o foco.
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={onStartBreak}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 cursor-pointer"
+                  >
+                    <Coffee className="h-3.5 w-3.5" />
+                    <span>Iniciar alongamento (5 min)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onDismissBreakSuggestion}
+                    className="rounded-lg border border-white/20 px-3 py-1.5 text-xs font-medium text-white/80 hover:bg-white/10 cursor-pointer"
+                  >
+                    Continuar estudando
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Whisper-quiet controls near the bottom; softly brighten on hover/tap */}
         <div
@@ -330,6 +501,43 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
             </div>
           )}
 
+          {/* Active Break Reminder Banner when paused/stopped after 50 min */}
+          {activeBreakSuggested && (
+            <div
+              role="alert"
+              className="rounded-xl border border-emerald-300 bg-emerald-50/90 p-3.5 dark:border-emerald-800 dark:bg-emerald-950/40"
+            >
+              <div className="flex items-start gap-2.5">
+                <Coffee className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+                    50 minutos de estudo contínuo concluídos!
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-200/90">
+                    Faça um alongamento de 5 minutos antes de continuar.
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onStartBreak}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 cursor-pointer"
+                    >
+                      <Coffee className="h-3.5 w-3.5" />
+                      <span>Iniciar alongamento (5 min)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onDismissBreakSuggestion}
+                      className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 cursor-pointer"
+                    >
+                      Dispensar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Main Digital Readout */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 py-7 text-center dark:border-slate-800 dark:bg-slate-950/60">
             <div className="font-mono-tabular text-5xl font-bold tracking-tight text-slate-900 dark:text-white">
@@ -340,6 +548,16 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
                 ? `Decorrido: ${formatDuration(elapsedSeconds)}`
                 : 'Contagem progressiva contínua'}
             </div>
+            {activeBreakEnabled && !activeBreakSuggested && (
+              <div className="mt-1.5 flex items-center justify-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                <Coffee className="h-3 w-3" />
+                <span>
+                  {continuousStudySeconds > 0
+                    ? `Pausa ativa sugerida em ${formatDuration(secondsUntilBreak)}`
+                    : 'Pausa ativa de 5 min sugerida após 50 min contínuos'}
+                </span>
+              </div>
+            )}
             {isCountdown && (
               <div className="mx-auto mt-4 h-1.5 w-48 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                 <div
@@ -373,6 +591,17 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
               ))}
             </select>
           </div>
+
+          {/* Active Break Toggle */}
+          <label className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-2 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={activeBreakEnabled}
+              onChange={(e) => onToggleActiveBreakEnabled(e.target.checked)}
+              className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 dark:border-slate-600 dark:bg-slate-800"
+            />
+            <span>Sugerir alongamento (5 min) após 50 min de estudo contínuo</span>
+          </label>
 
           {/* Controls */}
           <div className="flex items-center justify-center gap-2.5">

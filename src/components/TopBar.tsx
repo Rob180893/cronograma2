@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Layers, Pencil, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, FileUp, Layers, Pencil, Plus, X } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveView = 'schedule' | 'dashboard';
@@ -9,6 +9,8 @@ interface TopBarProps {
   schedulesCount: number;
   onUpdateScheduleTitle: (title: string) => void;
   onOpenSchedules: () => void;
+  onOpenNewSchedule: () => void;
+  onOpenImportPdfNew: () => void;
   activeView: ActiveView;
   onSelectView: (view: ActiveView) => void;
   onOpenCalendar: () => void;
@@ -21,6 +23,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   schedulesCount,
   onUpdateScheduleTitle,
   onOpenSchedules,
+  onOpenNewSchedule,
+  onOpenImportPdfNew,
   activeView,
   onSelectView,
   onOpenCalendar,
@@ -59,7 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header className="border-b border-slate-200/80 bg-white/95 backdrop-blur-sm dark:border-slate-800 dark:bg-slate-900/95">
-      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-2 sm:gap-6 px-3.5 pt-[max(1.15rem,env(safe-area-inset-top))] pb-3 sm:px-6">
+      <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-1.5 sm:gap-4 px-2.5 pt-[max(1.15rem,env(safe-area-inset-top))] pb-3 sm:px-6">
         {/* Zone 1: Schedule Switcher & Editable Title */}
         {isEditingTitle ? (
           <div className="flex flex-1 items-center gap-1 min-w-0 max-w-xs sm:max-w-sm">
@@ -102,8 +106,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           </div>
         ) : (
-          <div className="group flex items-center gap-1.5 min-w-0">
-            <span className="hidden lg:inline-flex items-center gap-1.5 pr-2.5 mr-0.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
+          <div className="group flex items-center gap-1 sm:gap-1.5 min-w-0">
+            <span className="hidden xl:inline-flex items-center gap-1.5 pr-2.5 mr-0.5 border-r border-slate-200 dark:border-slate-700 shrink-0">
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
                 <Layers className="h-3.5 w-3.5" />
               </span>
@@ -114,13 +118,13 @@ export const TopBar: React.FC<TopBarProps> = ({
             <button
               type="button"
               onClick={onOpenSchedules}
-              title="AgendaAtiva — Trocar, criar novo cronograma ou importar PDF"
-              className="inline-flex items-center gap-2 rounded-xl px-2 py-1 -ml-2 lg:ml-0 hover:bg-sky-50/80 dark:hover:bg-slate-800 transition-colors min-w-0 cursor-pointer"
+              title="Trocar ou gerenciar cronogramas"
+              className="inline-flex items-center gap-1.5 sm:gap-2 rounded-xl px-1.5 sm:px-2 py-1 -ml-1 xl:ml-0 hover:bg-sky-50/80 dark:hover:bg-slate-800 transition-colors min-w-0 cursor-pointer"
             >
-              <span className="flex lg:hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
+              <span className="flex xl:hidden h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-xs">
                 <Layers className="h-3.5 w-3.5" />
               </span>
-              <span className="font-display text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-[240px]">
+              <span className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white truncate max-w-[74px] sm:max-w-[150px] xl:max-w-[210px]">
                 {scheduleTitle}
               </span>
               {schedulesCount > 1 && (
@@ -135,9 +139,31 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={() => setIsEditingTitle(true)}
               title="Renomear cronograma atual"
               aria-label="Renomear cronograma atual"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-75 sm:opacity-50 sm:group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-opacity cursor-pointer"
+              className="inline-flex h-6 w-6 sm:h-7 sm:w-7 shrink-0 items-center justify-center rounded-md text-slate-400 opacity-75 sm:opacity-50 sm:group-hover:opacity-100 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-200 transition-opacity cursor-pointer"
             >
               <Pencil className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenNewSchedule}
+              title="Criar um novo cronograma"
+              aria-label="Criar novo cronograma"
+              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-indigo-500 to-violet-600 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white shadow-xs hover:from-indigo-600 hover:to-violet-700 active:scale-[0.98] dark:from-indigo-500 dark:to-violet-600 dark:hover:from-indigo-400 dark:hover:to-violet-500 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Novo cronograma</span>
+              <span className="lg:hidden">Novo</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenImportPdfNew}
+              title="Criar novo cronograma importando de um PDF"
+              aria-label="Criar novo cronograma de importação de PDF"
+              className="inline-flex items-center gap-1 rounded-lg bg-gradient-to-r from-emerald-500 to-teal-600 px-2 sm:px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-semibold text-white shadow-xs hover:from-emerald-600 hover:to-teal-700 active:scale-[0.98] dark:from-emerald-500 dark:to-teal-600 dark:hover:from-emerald-400 dark:hover:to-teal-500 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileUp className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span className="hidden lg:inline">Importar PDF</span>
+              <span className="lg:hidden">PDF</span>
             </button>
           </div>
         )}
@@ -191,9 +217,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <button
             type="button"
             onClick={onOpenNewTask}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-3.5 sm:px-4 py-2 text-sm font-semibold text-white shadow-xs hover:from-sky-600 hover:to-blue-700 active:scale-[0.98] dark:from-sky-500 dark:to-indigo-600 dark:hover:from-sky-400 dark:hover:to-indigo-500 transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
+            className="inline-flex items-center gap-1 sm:gap-1.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:from-sky-600 hover:to-blue-700 active:scale-[0.98] dark:from-sky-500 dark:to-indigo-600 dark:hover:from-sky-400 dark:hover:to-indigo-500 transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-500"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
             <span>Nova Tarefa</span>
           </button>
         </div>
