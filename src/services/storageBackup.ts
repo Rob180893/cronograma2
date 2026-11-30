@@ -1,5 +1,6 @@
 import {
   AutoBackupSnapshot,
+  CustomDiscipline,
   NotificationSettings,
   ScheduleBackupPayload,
   SimuladoScore,
@@ -8,6 +9,7 @@ import {
   StudySessionLog,
 } from '../types/schedule';
 import { createInitialScheduleCards } from '../data/seducMaSchedule';
+import { createOnboardingExampleSchedule } from '../data/onboardingTemplate';
 
 const STORAGE_KEYS = {
   CARDS: 'seduc_ma_planner_cards_v1',
@@ -173,6 +175,10 @@ export function createDefaultSeducSchedule(customTitle?: string): StudySchedule 
   };
 }
 
+export function createExampleGuideSchedule(customTitle?: string): StudySchedule {
+  return createOnboardingExampleSchedule(customTitle);
+}
+
 export function createBlankSchedule(title: string, anchorDate?: string): StudySchedule {
   const now = new Date().toISOString();
   return {
@@ -185,6 +191,7 @@ export function createBlankSchedule(title: string, anchorDate?: string): StudySc
     cards: [],
     simulados: [],
     sessionLogs: [],
+    customDisciplines: [],
   };
 }
 
@@ -214,23 +221,40 @@ export function loadSchedulesState(): {
     // fallback to v1 migration
   }
 
-  // Seamless migration from v1 single-schedule storage
-  const now = new Date().toISOString();
-  const initialSchedule: StudySchedule = {
-    id: 'sched-default-seduc-ma',
-    title: loadScheduleTitle(),
-    isDefaultTemplate: true,
-    createdAt: now,
-    updatedAt: now,
-    cards: loadCards(),
-    simulados: loadSimulados(),
-    sessionLogs: loadSessionLogs(),
-  };
+  let hasLegacyV1Data = false;
+  try {
+    hasLegacyV1Data = Boolean(localStorage.getItem(STORAGE_KEYS.CARDS));
+  } catch {
+    hasLegacyV1Data = false;
+  }
 
-  saveSchedulesState([initialSchedule], initialSchedule.id);
+  if (hasLegacyV1Data) {
+    // Seamless migration from v1 single-schedule storage
+    const now = new Date().toISOString();
+    const initialSchedule: StudySchedule = {
+      id: 'sched-default-seduc-ma',
+      title: loadScheduleTitle(),
+      isDefaultTemplate: true,
+      createdAt: now,
+      updatedAt: now,
+      cards: loadCards(),
+      simulados: loadSimulados(),
+      sessionLogs: loadSessionLogs(),
+    };
+
+    saveSchedulesState([initialSchedule], initialSchedule.id);
+    return {
+      schedules: [initialSchedule],
+      activeScheduleId: initialSchedule.id,
+    };
+  }
+
+  // First-time open: provide an illustrative filled-in model schedule for the current week
+  const exampleSchedule = createOnboardingExampleSchedule();
+  saveSchedulesState([exampleSchedule], exampleSchedule.id);
   return {
-    schedules: [initialSchedule],
-    activeScheduleId: initialSchedule.id,
+    schedules: [exampleSchedule],
+    activeScheduleId: exampleSchedule.id,
   };
 }
 
@@ -327,7 +351,8 @@ export function buildBackupPayload(
   theme: 'light' | 'dark',
   scheduleTitle?: string,
   schedules?: StudySchedule[],
-  activeScheduleId?: string
+  activeScheduleId?: string,
+  customDisciplines?: CustomDiscipline[]
 ): ScheduleBackupPayload {
   return {
     version: schedules ? 2 : 1,
@@ -339,6 +364,7 @@ export function buildBackupPayload(
     theme,
     schedules,
     activeScheduleId,
+    customDisciplines,
   };
 }
 
@@ -443,5 +469,8 @@ export function parseImportedBackup(rawText: string): ScheduleBackupPayload {
     schedules: hasSchedules ? parsed.schedules : undefined,
     activeScheduleId:
       typeof parsed.activeScheduleId === 'string' ? parsed.activeScheduleId : undefined,
+    customDisciplines: Array.isArray(parsed.customDisciplines)
+      ? parsed.customDisciplines
+      : undefined,
   };
 }

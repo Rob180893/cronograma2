@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { Award, CheckCircle2, Clock, Plus, Target, Trash2 } from 'lucide-react';
+import { Award, CheckCircle2, ChevronRight, Clock, Plus, Target, Trash2 } from 'lucide-react';
 import {
+  CustomDiscipline,
+  DISCIPLINE_COLOR_META,
   SimuladoScore,
   StudyCard,
   StudySessionLog,
@@ -9,14 +11,17 @@ import {
   TaskKind,
 } from '../types/schedule';
 import { formatDateFull, formatHoursMinutes } from '../utils/dateUtils';
+import { DisciplineSelection } from './DisciplineDetailModal';
 
 interface AnalyticsDashboardProps {
   cards: StudyCard[];
+  customDisciplines?: CustomDiscipline[];
   simulados: SimuladoScore[];
   sessionLogs: StudySessionLog[];
   todayIso: string;
   onAddSimulado: (score: Omit<SimuladoScore, 'id'>) => void;
   onDeleteSimulado: (id: string) => void;
+  onSelectDiscipline: (selection: DisciplineSelection) => void;
 }
 
 const REVISION_ORDER: { kind: TaskKind; label: string }[] = [
@@ -32,11 +37,13 @@ const REVISION_ORDER: { kind: TaskKind; label: string }[] = [
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   cards,
+  customDisciplines = [],
   simulados,
   sessionLogs,
   todayIso,
   onAddSimulado,
   onDeleteSimulado,
+  onSelectDiscipline,
 }) => {
   const [simNumber, setSimNumber] = useState(1);
   const [simDate, setSimDate] = useState(todayIso);
@@ -101,6 +108,8 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
           label: rowLabel,
           textClass: SUBJECT_META[key].textClass,
           dotClass: SUBJECT_META[key].dotClass,
+          matcherType: 'fixed' as const,
+          subject: key,
           total: list.length,
           done,
           pct: list.length > 0 ? Math.round((done / list.length) * 100) : 0,
@@ -114,6 +123,11 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       .filter((row) => row.total > 0);
 
     const customGroups = new Map<string, StudyCard[]>();
+    customDisciplines.forEach((d) => {
+      if (!customGroups.has(d.name.trim())) {
+        customGroups.set(d.name.trim(), []);
+      }
+    });
     actionableCards
       .filter((c) => c.subject === 'personalizada')
       .forEach((c) => {
@@ -133,11 +147,19 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       );
       const qWrong = Math.max(0, qTotal - qCorrect);
       const qPct = qTotal > 0 ? Math.round((qCorrect / qTotal) * 100) : null;
+      const matchedDisc = customDisciplines.find(
+        (d) => d.name.trim().toLowerCase() === label.toLowerCase()
+      );
+      const colorKey = list.find((c) => c.disciplineColor)?.disciplineColor || matchedDisc?.color;
+      const colorMeta = colorKey ? DISCIPLINE_COLOR_META[colorKey] : null;
       return {
         key: `custom-${label}`,
         label,
-        textClass: SUBJECT_META.personalizada.textClass,
-        dotClass: SUBJECT_META.personalizada.dotClass,
+        textClass: colorMeta?.textClass || SUBJECT_META.personalizada.textClass,
+        dotClass: colorMeta?.dotClass || SUBJECT_META.personalizada.dotClass,
+        matcherType: 'custom' as const,
+        subject: 'personalizada' as SubjectKey,
+        customLabel: label,
         total: list.length,
         done,
         pct: list.length > 0 ? Math.round((done / list.length) * 100) : 0,
@@ -201,7 +223,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
       avgSimuladoPct,
       recentStudyDays,
     };
-  }, [cards, simulados, sessionLogs, todayIso]);
+  }, [cards, customDisciplines, simulados, sessionLogs, todayIso]);
 
   const handleSimuladoSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -345,7 +367,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Desempenho por Disciplina
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Progresso acumulado de aulas, revisões e tempo de estudo dedicado.
+            Clique no nome de qualquer disciplina para entender os números e editar os cartões.
           </p>
 
           <div className="mt-4 overflow-x-auto">
@@ -361,12 +383,50 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {metrics.bySubject.map((row) => (
-                  <tr key={row.key} className="h-11">
+                  <tr
+                    key={row.key}
+                    className="h-11 hover:bg-slate-50/80 dark:hover:bg-slate-800/35 transition-colors"
+                  >
                     <td className="py-2.5 pr-4 font-medium text-slate-900 dark:text-slate-100">
-                      <span className={row.textClass}>{row.label}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectDiscipline({
+                            key: row.key,
+                            label: row.label,
+                            textClass: row.textClass,
+                            dotClass: row.dotClass,
+                            matcherType: row.matcherType,
+                            subject: row.subject,
+                            customLabel: 'customLabel' in row ? row.customLabel : undefined,
+                          })
+                        }
+                        title={`Ver detalhes e editar cartões de ${row.label}`}
+                        className="group/disc inline-flex items-center gap-1.5 text-left hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        <span className={row.textClass}>{row.label}</span>
+                        <ChevronRight className="h-3.5 w-3.5 text-slate-400 opacity-70 group-hover/disc:translate-x-0.5 group-hover/disc:opacity-100 transition-all" />
+                      </button>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono-tabular text-xs text-slate-600 dark:text-slate-300">
-                      {row.done}/{row.total}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSelectDiscipline({
+                            key: row.key,
+                            label: row.label,
+                            textClass: row.textClass,
+                            dotClass: row.dotClass,
+                            matcherType: row.matcherType,
+                            subject: row.subject,
+                            customLabel: 'customLabel' in row ? row.customLabel : undefined,
+                          })
+                        }
+                        title="Clique para entender o que significa este número e editar cartões"
+                        className="hover:underline underline-offset-2 cursor-pointer"
+                      >
+                        {row.done}/{row.total}
+                      </button>
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono-tabular text-xs whitespace-nowrap">
                       {row.qTotal > 0 ? (
@@ -729,7 +789,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Histórico de Tempo de Estudo
           </h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Sessões recentes salvas pelo cronômetro.
+            Horas estudadas por dia (cronômetro e conclusão de tarefas).
           </p>
 
           {metrics.recentStudyDays.length > 0 ? (
@@ -761,7 +821,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </div>
           ) : (
             <div className="mt-4 rounded-lg border border-dashed border-slate-200 py-10 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-              Inicie o cronômetro em qualquer cartão de estudo para registrar suas horas líquidas.
+              Inicie o cronômetro ou informe o tempo gasto ao concluir uma tarefa para registrar suas horas líquidas.
             </div>
           )}
         </section>

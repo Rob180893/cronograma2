@@ -427,13 +427,7 @@ export const ImportPdfModal: React.FC<ImportPdfModalProps> = ({
                       {dayCards.map((card) => {
                         const checked = selectedCardIds.has(card.id);
                         const meta = SUBJECT_META[card.subject] || SUBJECT_META.personalizada;
-                        const label =
-                          card.isCustom && card.subjectLabel
-                            ? card.subjectLabel
-                            : card.subject === 'personalizada' ||
-                                (card.subjectLabel && card.subjectLabel !== meta.label)
-                              ? card.subjectLabel
-                              : meta.shortLabel;
+                        const label = card.subjectLabel?.trim() || meta.label;
                         return (
                           <label
                             key={card.id}
@@ -457,7 +451,7 @@ export const ImportPdfModal: React.FC<ImportPdfModalProps> = ({
                                   {card.kindLabel}
                                 </span>
                               </div>
-                              <p className="mt-0.5 font-medium text-slate-800 dark:text-slate-100 break-words">
+                              <p className="mt-0.5 font-medium text-slate-800 dark:text-slate-100 break-normal">
                                 {card.title}
                               </p>
                             </div>

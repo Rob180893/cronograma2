@@ -20,6 +20,24 @@ export type TaskKind =
   | 'folga'
   | 'custom';
 
+export type RecurrenceDays = 30 | 45 | 60;
+
+export type DisciplineColorKey =
+  | 'indigo'
+  | 'teal'
+  | 'amber'
+  | 'sky'
+  | 'violet'
+  | 'rose'
+  | 'emerald'
+  | 'orange';
+
+export interface CustomDiscipline {
+  id: string;
+  name: string;
+  color: DisciplineColorKey;
+}
+
 export interface StudyCard {
   id: string;
   date: string; // YYYY-MM-DD
@@ -45,6 +63,9 @@ export interface StudyCard {
   estimatedMinutes?: number;
   googleEventId?: string;
   isCustom?: boolean;
+  disciplineColor?: DisciplineColorKey;
+  recurrenceDays?: RecurrenceDays;
+  sourceTopicCardId?: string;
 }
 
 export interface SimuladoScore {
@@ -73,11 +94,13 @@ export interface StudySchedule {
   title: string;
   anchorDate?: string; // YYYY-MM-DD used when schedule has 0 cards yet
   isDefaultTemplate?: boolean;
+  isExampleTemplate?: boolean;
   createdAt: string;
   updatedAt: string;
   cards: StudyCard[];
   simulados: SimuladoScore[];
   sessionLogs: StudySessionLog[];
+  customDisciplines?: CustomDiscipline[];
 }
 
 export interface ScheduleBackupPayload {
@@ -90,6 +113,7 @@ export interface ScheduleBackupPayload {
   theme?: 'light' | 'dark';
   schedules?: StudySchedule[];
   activeScheduleId?: string;
+  customDisciplines?: CustomDiscipline[];
 }
 
 export interface AutoBackupSnapshot {
@@ -219,5 +243,84 @@ export const SUBJECT_META: Record<
       'bg-indigo-50/75 border-indigo-200/90 hover:border-indigo-300 dark:bg-indigo-950/30 dark:border-indigo-800/70 dark:hover:border-indigo-700',
     watermarkClass:
       'bg-white border-indigo-200/80 hover:border-indigo-300 dark:bg-slate-900/90 dark:border-indigo-900/60 dark:hover:border-indigo-700',
+  },
+};
+
+export const DISCIPLINE_COLOR_META: Record<
+  DisciplineColorKey,
+  {
+    label: string;
+    swatchClass: string;
+    textClass: string;
+    dotClass: string;
+    cardClass: string;
+    watermarkClass: string;
+  }
+> = {
+  indigo: {
+    label: 'Índigo',
+    swatchClass: 'bg-indigo-500',
+    textClass: SUBJECT_META.personalizada.textClass,
+    dotClass: SUBJECT_META.personalizada.dotClass,
+    cardClass: SUBJECT_META.personalizada.cardClass,
+    watermarkClass: SUBJECT_META.personalizada.watermarkClass,
+  },
+  teal: {
+    label: 'Verde-água',
+    swatchClass: 'bg-teal-500',
+    textClass: SUBJECT_META.geo_hist_ma.textClass,
+    dotClass: SUBJECT_META.geo_hist_ma.dotClass,
+    cardClass: SUBJECT_META.geo_hist_ma.cardClass,
+    watermarkClass: SUBJECT_META.geo_hist_ma.watermarkClass,
+  },
+  amber: {
+    label: 'Âmbar',
+    swatchClass: 'bg-amber-500',
+    textClass: SUBJECT_META.informatica.textClass,
+    dotClass: SUBJECT_META.informatica.dotClass,
+    cardClass: SUBJECT_META.informatica.cardClass,
+    watermarkClass: SUBJECT_META.informatica.watermarkClass,
+  },
+  sky: {
+    label: 'Azul',
+    swatchClass: 'bg-sky-500',
+    textClass: SUBJECT_META.portugues.textClass,
+    dotClass: SUBJECT_META.portugues.dotClass,
+    cardClass: SUBJECT_META.portugues.cardClass,
+    watermarkClass: SUBJECT_META.portugues.watermarkClass,
+  },
+  violet: {
+    label: 'Violeta',
+    swatchClass: 'bg-violet-500',
+    textClass: SUBJECT_META.especificos.textClass,
+    dotClass: SUBJECT_META.especificos.dotClass,
+    cardClass: SUBJECT_META.especificos.cardClass,
+    watermarkClass: SUBJECT_META.especificos.watermarkClass,
+  },
+  rose: {
+    label: 'Rosa',
+    swatchClass: 'bg-rose-500',
+    textClass: SUBJECT_META.redacao.textClass,
+    dotClass: SUBJECT_META.redacao.dotClass,
+    cardClass: SUBJECT_META.redacao.cardClass,
+    watermarkClass: SUBJECT_META.redacao.watermarkClass,
+  },
+  emerald: {
+    label: 'Esmeralda',
+    swatchClass: 'bg-emerald-500',
+    textClass: SUBJECT_META.simulado.textClass,
+    dotClass: SUBJECT_META.simulado.dotClass,
+    cardClass: SUBJECT_META.simulado.cardClass,
+    watermarkClass: SUBJECT_META.simulado.watermarkClass,
+  },
+  orange: {
+    label: 'Laranja',
+    swatchClass: 'bg-orange-500',
+    textClass: 'text-orange-700 dark:text-orange-300',
+    dotClass: 'bg-orange-500 dark:bg-orange-400',
+    cardClass:
+      'bg-orange-50/75 border-orange-200/90 hover:border-orange-300 dark:bg-orange-950/30 dark:border-orange-800/70 dark:hover:border-orange-700',
+    watermarkClass:
+      'bg-white border-orange-200/80 hover:border-orange-300 dark:bg-slate-900/90 dark:border-orange-900/60 dark:hover:border-orange-700',
   },
 };

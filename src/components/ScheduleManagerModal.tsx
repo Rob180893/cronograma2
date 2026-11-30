@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookOpen,
   Check,
   Copy,
   FilePlus2,
@@ -21,6 +22,7 @@ interface ScheduleManagerModalProps {
   onClose: () => void;
   onSelectSchedule: (id: string) => void;
   onCreateBlankSchedule: (title: string, anchorDate: string) => void;
+  onCreateFromExample: (title: string) => void;
   onCreateFromDefault: (title: string) => void;
   onOpenImportPdfNew: () => void;
   onDuplicateSchedule: (id: string) => void;
@@ -35,6 +37,7 @@ export const ScheduleManagerModal: React.FC<ScheduleManagerModalProps> = ({
   onClose,
   onSelectSchedule,
   onCreateBlankSchedule,
+  onCreateFromExample,
   onCreateFromDefault,
   onOpenImportPdfNew,
   onDuplicateSchedule,
@@ -109,7 +112,7 @@ export const ScheduleManagerModal: React.FC<ScheduleManagerModalProps> = ({
             <span className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
               Criar novo cronograma (sem apagar os atuais):
             </span>
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
               <button
                 type="button"
                 onClick={() => setShowNewBlankForm((prev) => !prev)}
@@ -144,7 +147,26 @@ export const ScheduleManagerModal: React.FC<ScheduleManagerModalProps> = ({
                     Importar de PDF
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Organizar automaticamente
+                    Organizar automático
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  onCreateFromExample(`Modelo de Exemplo (${schedules.length + 1})`);
+                  onClose();
+                }}
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-3 text-left hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800/60 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <BookOpen className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Modelo com exemplos
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Cards preenchidos
                   </div>
                 </div>
               </button>
@@ -163,7 +185,7 @@ export const ScheduleManagerModal: React.FC<ScheduleManagerModalProps> = ({
                     Modelo SEDUC-MA
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Nova cópia padrão
+                    Cronograma completo
                   </div>
                 </div>
               </button>

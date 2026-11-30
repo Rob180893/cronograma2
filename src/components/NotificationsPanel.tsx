@@ -52,7 +52,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
               </span>
               <span className="text-slate-400">·</span>
               <span className={`font-medium ${meta.textClass}`}>
-                {card.isCustom && card.subjectLabel ? card.subjectLabel : meta.shortLabel}
+                {card.subjectLabel?.trim() || meta.label}
               </span>
             </div>
             <p className="mt-1 text-xs font-medium text-slate-900 dark:text-slate-100">

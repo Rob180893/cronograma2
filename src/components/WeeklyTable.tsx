@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Calendar, Move, Plus, Sun } from 'lucide-react';
-import { CalendarEventItem, StudyCard, SUBJECT_META } from '../types/schedule';
+import { CalendarEventItem, CustomDiscipline, StudyCard, SUBJECT_META } from '../types/schedule';
 import {
   DAY_NAMES_PT,
   DAY_NAMES_SHORT_PT,
@@ -13,6 +13,7 @@ interface WeeklyTableProps {
   weekDates: string[];
   todayIso: string;
   cards: StudyCard[];
+  customDisciplines?: CustomDiscipline[];
   calendarEvents: CalendarEventItem[];
   activeTimerCardId: string | null;
   onToggleComplete: (id: string) => void;
@@ -61,6 +62,7 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
   weekDates,
   todayIso,
   cards,
+  customDisciplines = [],
   calendarEvents,
   activeTimerCardId,
   onToggleComplete,
@@ -573,11 +575,7 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
 
   const renderInsertionPreview = (card: StudyCard, heightPx: number) => {
     const meta = SUBJECT_META[card.subject] || SUBJECT_META.personalizada;
-    const label =
-      card.subject === 'personalizada' ||
-      (card.subjectLabel && card.subjectLabel !== meta.label)
-        ? card.subjectLabel
-        : meta.shortLabel;
+    const label = card.subjectLabel?.trim() || meta.label;
     return (
       <div
         key={`preview-${card.id}`}
@@ -633,6 +631,7 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
           <StudyCardItem
             key={card.id}
             card={card}
+            customDisciplines={customDisciplines}
             weekDates={weekDates}
             isActiveTimerCard={activeTimerCardId === card.id}
             canMoveUp={realIdx > 0}
@@ -746,7 +745,7 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
                     <span className="font-mono-tabular font-medium text-slate-500 dark:text-slate-400">
                       {timeStr}
                     </span>{' '}
-                    <span className="font-medium break-words">{ev.summary}</span>
+                    <span className="font-medium break-normal">{ev.summary}</span>
                   </div>
                 </div>
               );
@@ -818,7 +817,9 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
         <div className="flex items-center justify-between gap-2 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0 truncate">
             <Move className="h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-            <span className={`font-semibold ${meta.textClass}`}>{meta.shortLabel}</span>
+            <span className={`font-semibold ${meta.textClass}`}>
+              {card.subjectLabel?.trim() || meta.label}
+            </span>
             <span className="text-slate-400 dark:text-slate-500">·</span>
             <span className="truncate font-medium text-slate-600 dark:text-slate-300">
               {card.kindLabel}
@@ -944,7 +945,7 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
         ref={desktopTableScrollRef}
         className="hidden md:block overflow-x-auto rounded-2xl border border-slate-200/90 bg-white shadow-xs dark:border-slate-800 dark:bg-slate-900"
       >
-        <div className="grid min-w-[1050px] grid-cols-7">
+        <div className="grid min-w-[1280px] grid-cols-7">
           {weekDates.map((date, idx) => renderDayColumn(date, idx, false))}
         </div>
       </div>

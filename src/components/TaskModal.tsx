@@ -1,13 +1,61 @@
-import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
-import { StudyCard, SubjectKey, SUBJECT_META, TaskKind } from '../types/schedule';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CalendarClock, Check, Plus, X } from 'lucide-react';
+import {
+  CustomDiscipline,
+  DISCIPLINE_COLOR_META,
+  DisciplineColorKey,
+  StudyCard,
+  SubjectKey,
+  SUBJECT_META,
+  TaskKind,
+} from '../types/schedule';
+import { addDaysIso, formatDateFull, formatDateShort } from '../utils/dateUtils';
+
+export type AutoRevisionKind = Extract<
+  TaskKind,
+  'rev_24h' | 'rev_7d' | 'rev_15d' | 'rev_30d' | 'rev_60d'
+>;
+
+export interface AutoRevisionSpec {
+  kind: AutoRevisionKind;
+  kindLabel: string;
+  offsetDays: number;
+  date: string;
+}
+
+const AUTO_REVISION_PRESETS: {
+  kind: AutoRevisionKind;
+  kindLabel: string;
+  shortLabel: string;
+  offsetDays: number;
+}[] = [
+  { kind: 'rev_24h', kindLabel: 'Revisão 24h', shortLabel: '24h', offsetDays: 1 },
+  { kind: 'rev_7d', kindLabel: 'Revisão 7d', shortLabel: '7d', offsetDays: 7 },
+  { kind: 'rev_15d', kindLabel: 'Revisão 15d', shortLabel: '15d', offsetDays: 15 },
+  { kind: 'rev_30d', kindLabel: 'Revisão 30d', shortLabel: '30d', offsetDays: 30 },
+  { kind: 'rev_60d', kindLabel: 'Revisão 60d', shortLabel: '60d', offsetDays: 60 },
+];
+
+const DEFAULT_SELECTED_REVISIONS: AutoRevisionKind[] = [
+  'rev_24h',
+  'rev_7d',
+  'rev_15d',
+  'rev_30d',
+  'rev_60d',
+];
 
 interface TaskModalProps {
   isOpen: boolean;
   initialDate: string;
   editingCard: StudyCard | null;
+  customDisciplines?: CustomDiscipline[];
+  initialPresetDiscipline?: { subject: SubjectKey; customLabel?: string } | null;
+  onAddDiscipline?: (name: string, color: DisciplineColorKey) => CustomDiscipline | null;
   onClose: () => void;
-  onSave: (cardData: Omit<StudyCard, 'id' | 'order'> & { id?: string }) => void;
+  onSave: (
+    cardData: Omit<StudyCard, 'id' | 'order'> & { id?: string },
+    autoRevisions?: AutoRevisionSpec[]
+  ) => void;
 }
 
 const KIND_OPTIONS: { value: TaskKind; label: string }[] = [
@@ -23,16 +71,28 @@ const KIND_OPTIONS: { value: TaskKind; label: string }[] = [
   { value: 'folga', label: 'Folga' },
 ];
 
+const COLOR_KEYS = Object.keys(DISCIPLINE_COLOR_META) as DisciplineColorKey[];
+
 export const TaskModal: React.FC<TaskModalProps> = ({
   isOpen,
   initialDate,
   editingCard,
+  customDisciplines = [],
+  initialPresetDiscipline = null,
+  onAddDiscipline,
   onClose,
   onSave,
 }) => {
   const [date, setDate] = useState(initialDate);
   const [subject, setSubject] = useState<SubjectKey>('especificos');
   const [customSubjectLabel, setCustomSubjectLabel] = useState('');
+  const [selectedCustomDisciplineId, setSelectedCustomDisciplineId] = useState<string>('');
+  const [disciplineColor, setDisciplineColor] = useState<DisciplineColorKey | undefined>(
+    undefined
+  );
+  const [showNewDisciplineBox, setShowNewDisciplineBox] = useState(false);
+  const [newDisciplineName, setNewDisciplineName] = useState('');
+  const [newDisciplineColor, setNewDisciplineColor] = useState<DisciplineColorKey>('indigo');
   const [kind, setKind] = useState<TaskKind>('custom');
   const [title, setTitle] = useState('');
   const [materialPdf, setMaterialPdf] = useState('');
@@ -45,13 +105,31 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [estimatedMinutes, setEstimatedMinutes] = useState(0);
   const [manualStudiedMinutes, setManualStudiedMinutes] = useState(0);
   const [notes, setNotes] = useState('');
+  const [autoCreateRevisions, setAutoCreateRevisions] = useState(true);
+  const [selectedRevisionKinds, setSelectedRevisionKinds] = useState<AutoRevisionKind[]>(
+    DEFAULT_SELECTED_REVISIONS
+  );
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
+    setShowNewDisciplineBox(false);
+    setNewDisciplineName('');
+    setNewDisciplineColor('indigo');
+    setSelectedRevisionKinds(DEFAULT_SELECTED_REVISIONS);
     if (editingCard) {
       setDate(editingCard.date);
       setSubject(editingCard.subject);
+      const matchedCustom =
+        editingCard.subject === 'personalizada'
+          ? customDisciplines.find(
+              (d) =>
+                d.name.trim().toLowerCase() ===
+                (editingCard.subjectLabel || '').trim().toLowerCase()
+            )
+          : undefined;
+      setSelectedCustomDisciplineId(matchedCustom?.id || '');
+      setDisciplineColor(editingCard.disciplineColor || matchedCustom?.color);
       setCustomSubjectLabel(
         (editingCard.subject === 'personalizada' || editingCard.subject === 'especificos') &&
           editingCard.subjectLabel !== SUBJECT_META[editingCard.subject].label
@@ -70,10 +148,22 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setEstimatedMinutes(editingCard.estimatedMinutes ?? 0);
       setManualStudiedMinutes(Math.round((editingCard.trackedSeconds || 0) / 60));
       setNotes(editingCard.notes || '');
+      setAutoCreateRevisions(false);
     } else {
       setDate(initialDate);
-      setSubject('especificos');
-      setCustomSubjectLabel('');
+      const presetSubject = initialPresetDiscipline?.subject || 'especificos';
+      const presetCustom =
+        presetSubject === 'personalizada' && initialPresetDiscipline?.customLabel
+          ? customDisciplines.find(
+              (d) =>
+                d.name.trim().toLowerCase() ===
+                initialPresetDiscipline.customLabel!.trim().toLowerCase()
+            )
+          : undefined;
+      setSubject(presetSubject);
+      setSelectedCustomDisciplineId(presetCustom?.id || '');
+      setDisciplineColor(presetCustom?.color);
+      setCustomSubjectLabel(initialPresetDiscipline?.customLabel || '');
       setKind('custom');
       setTitle('');
       setMaterialPdf('');
@@ -86,9 +176,18 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       setEstimatedMinutes(0);
       setManualStudiedMinutes(0);
       setNotes('');
+      setAutoCreateRevisions(true);
     }
     setError('');
-  }, [isOpen, editingCard, initialDate]);
+  }, [isOpen, editingCard, initialDate, initialPresetDiscipline, customDisciplines]);
+
+  const calculatedRevisions = useMemo(() => {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+    return AUTO_REVISION_PRESETS.map((preset) => ({
+      ...preset,
+      date: addDaysIso(date, preset.offsetDays),
+    }));
+  }, [date]);
 
   if (!isOpen) return null;
 
@@ -119,36 +218,117 @@ export const TaskModal: React.FC<TaskModalProps> = ({
         ? editingCard.trackedSeconds
         : safeManualMins * 60;
 
-    onSave({
-      id: editingCard?.id,
-      date,
-      subject,
-      subjectLabel:
-        (subject === 'personalizada' || subject === 'especificos') && customSubjectLabel.trim()
-          ? customSubjectLabel.trim()
-          : SUBJECT_META[subject].label,
-      kind,
-      kindLabel,
-      title: trimmed,
-      materialPdf: materialPdf.trim() || undefined,
-      materialVideo: materialVideo.trim() || undefined,
-      hasVideo,
-      hasPdf,
-      hasQuestions: hasQuestions || safeQTotal > 0,
-      videoDone: editingCard?.videoDone ?? false,
-      pdfDone: editingCard?.pdfDone ?? false,
-      questionsDone: editingCard?.questionsDone ?? false,
-      questionsTotal: safeQTotal,
-      questionsCorrect: safeQCorrect,
-      completed: editingCard?.completed ?? false,
-      notes: notes.trim() || undefined,
-      estimatedMinutes: safeEstimated,
-      trackedSeconds: nextTrackedSeconds,
-      googleEventId: editingCard?.googleEventId,
-      isCustom: editingCard ? editingCard.isCustom : true,
-    });
+    const resolvedColor =
+      subject === 'personalizada'
+        ? customDisciplines.find((d) => d.id === selectedCustomDisciplineId)?.color ||
+          disciplineColor
+        : undefined;
+
+    const autoRevisionsToCreate: AutoRevisionSpec[] | undefined =
+      kind === 'novo' && autoCreateRevisions
+        ? calculatedRevisions
+            .filter((r) => selectedRevisionKinds.includes(r.kind))
+            .map(({ kind: revKind, kindLabel: revLabel, offsetDays, date: revDate }) => ({
+              kind: revKind,
+              kindLabel: revLabel,
+              offsetDays,
+              date: revDate,
+            }))
+        : undefined;
+
+    onSave(
+      {
+        id: editingCard?.id,
+        date,
+        subject,
+        subjectLabel:
+          (subject === 'personalizada' || subject === 'especificos') && customSubjectLabel.trim()
+            ? customSubjectLabel.trim()
+            : SUBJECT_META[subject].label,
+        kind,
+        kindLabel,
+        title: trimmed,
+        materialPdf: materialPdf.trim() || undefined,
+        materialVideo: materialVideo.trim() || undefined,
+        hasVideo,
+        hasPdf,
+        hasQuestions: hasQuestions || safeQTotal > 0,
+        videoDone: editingCard?.videoDone ?? false,
+        pdfDone: editingCard?.pdfDone ?? false,
+        questionsDone: editingCard?.questionsDone ?? false,
+        questionsTotal: safeQTotal,
+        questionsCorrect: safeQCorrect,
+        completed: editingCard?.completed ?? false,
+        notes: notes.trim() || undefined,
+        estimatedMinutes: safeEstimated,
+        trackedSeconds: nextTrackedSeconds,
+        googleEventId: editingCard?.googleEventId,
+        isCustom: editingCard ? editingCard.isCustom : true,
+        disciplineColor: resolvedColor,
+      },
+      autoRevisionsToCreate
+    );
     onClose();
   };
+
+  const handleKindChange = (nextKind: TaskKind) => {
+    setKind(nextKind);
+    if (nextKind === 'novo' && (!editingCard || editingCard.kind !== 'novo')) {
+      setAutoCreateRevisions(true);
+      setSelectedRevisionKinds(DEFAULT_SELECTED_REVISIONS);
+    }
+  };
+
+  const toggleRevisionKind = (revKind: AutoRevisionKind) => {
+    setSelectedRevisionKinds((prev) =>
+      prev.includes(revKind) ? prev.filter((k) => k !== revKind) : [...prev, revKind]
+    );
+  };
+
+  const handleSelectDisciplineChange = (rawVal: string) => {
+    if (rawVal.startsWith('disc:')) {
+      const id = rawVal.slice(5);
+      const found = customDisciplines.find((d) => d.id === id);
+      if (found) {
+        setSubject('personalizada');
+        setSelectedCustomDisciplineId(found.id);
+        setCustomSubjectLabel(found.name);
+        setDisciplineColor(found.color);
+      }
+      return;
+    }
+    const nextSubject = rawVal as SubjectKey;
+    setSubject(nextSubject);
+    setSelectedCustomDisciplineId('');
+    setDisciplineColor(undefined);
+    if (nextSubject !== 'personalizada' && nextSubject !== 'especificos') {
+      setCustomSubjectLabel('');
+    }
+  };
+
+  const handleCreateInlineDiscipline = () => {
+    const trimmedName = newDisciplineName.trim();
+    if (!trimmedName) {
+      setError('Digite o nome da nova disciplina antes de salvar.');
+      return;
+    }
+    if (onAddDiscipline) {
+      const created = onAddDiscipline(trimmedName, newDisciplineColor);
+      if (created) {
+        setSubject('personalizada');
+        setSelectedCustomDisciplineId(created.id);
+        setCustomSubjectLabel(created.name);
+        setDisciplineColor(created.color);
+        setShowNewDisciplineBox(false);
+        setNewDisciplineName('');
+        setError('');
+      }
+    }
+  };
+
+  const currentSelectValue = selectedCustomDisciplineId
+    ? `disc:${selectedCustomDisciplineId}`
+    : subject;
 
   return (
     <div
@@ -245,23 +425,46 @@ export const TaskModal: React.FC<TaskModalProps> = ({
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="task-subject"
-                className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                Disciplina / Categoria
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label
+                  htmlFor="task-subject"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300"
+                >
+                  Disciplina / Categoria
+                </label>
+                {onAddDiscipline && (
+                  <button
+                    type="button"
+                    onClick={() => setShowNewDisciplineBox((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:text-indigo-700 dark:text-indigo-400 dark:hover:text-indigo-300 cursor-pointer"
+                  >
+                    <Plus className="h-3 w-3" />
+                    <span>Nova disciplina</span>
+                  </button>
+                )}
+              </div>
               <select
                 id="task-subject"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value as SubjectKey)}
+                value={currentSelectValue}
+                onChange={(e) => handleSelectDisciplineChange(e.target.value)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
-                {Object.entries(SUBJECT_META).map(([key, meta]) => (
-                  <option key={key} value={key}>
-                    {meta.label}
-                  </option>
-                ))}
+                {customDisciplines.length > 0 && (
+                  <optgroup label="Minhas disciplinas">
+                    {customDisciplines.map((disc) => (
+                      <option key={disc.id} value={`disc:${disc.id}`}>
+                        {disc.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Categorias padrão">
+                  {Object.entries(SUBJECT_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </div>
 
@@ -275,7 +478,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               <select
                 id="task-kind"
                 value={kind}
-                onChange={(e) => setKind(e.target.value as TaskKind)}
+                onChange={(e) => handleKindChange(e.target.value as TaskKind)}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
               >
                 {KIND_OPTIONS.map((opt) => (
@@ -286,6 +489,125 @@ export const TaskModal: React.FC<TaskModalProps> = ({
               </select>
             </div>
           </div>
+
+          {kind === 'novo' && (
+            <div className="rounded-xl border border-sky-200/90 bg-sky-50/70 p-3.5 space-y-3 dark:border-sky-900/60 dark:bg-sky-950/25">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoCreateRevisions}
+                  onChange={(e) => setAutoCreateRevisions(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800 cursor-pointer"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
+                    <CalendarClock className="h-3.5 w-3.5 text-sky-600 dark:text-sky-400" />
+                    <span>Calcular e preencher cards de revisão automaticamente</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+                    Ao salvar este tópico novo, as revisões abaixo são criadas nas datas
+                    calculadas já com a mesma disciplina, título e referências:
+                  </p>
+                </div>
+              </label>
+
+              {autoCreateRevisions && (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {calculatedRevisions.map((rev) => {
+                    const active = selectedRevisionKinds.includes(rev.kind);
+                    return (
+                      <button
+                        key={rev.kind}
+                        type="button"
+                        onClick={() => toggleRevisionKind(rev.kind)}
+                        title={`Revisão ${rev.shortLabel} em ${formatDateFull(rev.date)}`}
+                        className={`flex flex-col items-start rounded-lg border px-2.5 py-2 text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'border-sky-500 bg-white text-slate-900 shadow-2xs dark:border-sky-500/80 dark:bg-slate-900 dark:text-white'
+                            : 'border-slate-200/80 bg-white/50 text-slate-400 opacity-70 dark:border-slate-800 dark:bg-slate-900/40 dark:text-slate-500'
+                        }`}
+                      >
+                        <div className="flex w-full items-center justify-between gap-1">
+                          <span className="text-[11px] font-bold text-sky-700 dark:text-sky-300">
+                            {rev.shortLabel}
+                          </span>
+                          <span
+                            className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                              active
+                                ? 'border-sky-600 bg-sky-600 text-white dark:border-sky-500 dark:bg-sky-500'
+                                : 'border-slate-300 dark:border-slate-600'
+                            }`}
+                          >
+                            {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                          </span>
+                        </div>
+                        <span className="mt-0.5 font-mono-tabular text-[11px] font-medium">
+                          {formatDateShort(rev.date)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {showNewDisciplineBox && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/50 p-3.5 space-y-3 dark:border-indigo-900/60 dark:bg-indigo-950/25">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Criar nova disciplina
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowNewDisciplineBox(false)}
+                  className="text-[11px] font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 cursor-pointer"
+                >
+                  Fechar
+                </button>
+              </div>
+              <input
+                type="text"
+                value={newDisciplineName}
+                onChange={(e) => setNewDisciplineName(e.target.value)}
+                placeholder="Ex.: Direito Administrativo, Biologia, Física..."
+                maxLength={120}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {COLOR_KEYS.map((key) => {
+                    const cMeta = DISCIPLINE_COLOR_META[key];
+                    const selected = newDisciplineColor === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setNewDisciplineColor(key)}
+                        title={cMeta.label}
+                        className={`flex h-6 w-6 items-center justify-center rounded-md border transition-transform cursor-pointer ${
+                          cMeta.swatchClass
+                        } ${
+                          selected
+                            ? 'ring-2 ring-offset-1 ring-slate-900 dark:ring-white dark:ring-offset-slate-900 border-white scale-105'
+                            : 'border-transparent opacity-80 hover:opacity-100'
+                        }`}
+                      >
+                        {selected && <Check className="h-3 w-3 text-white" strokeWidth={2.5} />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={handleCreateInlineDiscipline}
+                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-700 dark:bg-indigo-500 dark:hover:bg-indigo-600 cursor-pointer"
+                >
+                  Salvar disciplina
+                </button>
+              </div>
+            </div>
+          )}
 
           {(subject === 'personalizada' || subject === 'especificos') && (
             <div>

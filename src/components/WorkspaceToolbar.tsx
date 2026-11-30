@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Bell,
+  BookPlus,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -10,7 +11,7 @@ import {
   Timer,
   X,
 } from 'lucide-react';
-import { SubjectKey, SUBJECT_META } from '../types/schedule';
+import { SUBJECT_META } from '../types/schedule';
 import { formatDuration, WeekInfo } from '../utils/dateUtils';
 
 export type KindFilter = 'all' | 'novo' | 'revisoes' | 'pratica_prova' | 'pending';
@@ -24,8 +25,10 @@ interface WorkspaceToolbarProps {
   onOpenCopyWeek: () => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
-  subjectFilter: SubjectKey | 'all';
-  onSubjectFilterChange: (s: SubjectKey | 'all') => void;
+  subjectFilter: string;
+  onSubjectFilterChange: (s: string) => void;
+  availableDisciplineLabels?: string[];
+  onOpenDisciplineModal: () => void;
   kindFilter: KindFilter;
   onKindFilterChange: (k: KindFilter) => void;
   theme: 'light' | 'dark';
@@ -49,6 +52,8 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   onSearchChange,
   subjectFilter,
   onSubjectFilterChange,
+  availableDisciplineLabels = [],
+  onOpenDisciplineModal,
   kindFilter,
   onKindFilterChange,
   theme,
@@ -231,16 +236,37 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
               <select
                 aria-label="Filtrar por disciplina"
                 value={subjectFilter}
-                onChange={(e) => onSubjectFilterChange(e.target.value as SubjectKey | 'all')}
-                className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                onChange={(e) => onSubjectFilterChange(e.target.value)}
+                className="h-9 max-w-[230px] rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:border-sky-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
               >
                 <option value="all">Todas as disciplinas</option>
-                {Object.entries(SUBJECT_META).map(([key, meta]) => (
-                  <option key={key} value={key}>
-                    {meta.label}
-                  </option>
-                ))}
+                {availableDisciplineLabels.length > 0 && (
+                  <optgroup label="Minhas disciplinas">
+                    {availableDisciplineLabels.map((lbl) => (
+                      <option key={`label:${lbl}`} value={`label:${lbl}`}>
+                        {lbl}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Categorias padrão">
+                  {Object.entries(SUBJECT_META).map(([key, meta]) => (
+                    <option key={key} value={key}>
+                      {meta.label}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
+
+              <button
+                type="button"
+                onClick={onOpenDisciplineModal}
+                title="Adicionar ou gerenciar disciplinas"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/75 px-3 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/40 dark:text-indigo-300 dark:hover:bg-indigo-950/70 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <BookPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>+ Disciplina</span>
+              </button>
             </div>
 
             {/* Segmented Filter Controls */}

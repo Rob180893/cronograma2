@@ -1,21 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Bell, X } from 'lucide-react';
+import { Bell, BookOpen, X } from 'lucide-react';
 import { createInitialScheduleCards } from './data/seducMaSchedule';
 import {
   AutoBackupSnapshot,
   CalendarEventItem,
+  CustomDiscipline,
+  DisciplineColorKey,
   NotificationSettings,
+  RecurrenceDays,
   ScheduleBackupPayload,
   SimuladoScore,
   StudyCard,
   StudySchedule,
   StudySessionLog,
+  SUBJECT_META,
   SubjectKey,
 } from './types/schedule';
 import {
   addDaysIso,
   formatDateFull,
+  formatHoursMinutes,
   getDayIndexMonFirst,
   getMondayOfWeek,
   getTodayIso,
@@ -27,6 +32,7 @@ import {
   createAutoBackupSnapshot,
   createBlankSchedule,
   createDefaultSeducSchedule,
+  createExampleGuideSchedule,
   DEFAULT_SCHEDULE_TITLE,
   downloadCsvFile,
   downloadJsonFile,
@@ -52,8 +58,9 @@ import {
 import { ActiveView, TopBar } from './components/TopBar';
 import { KindFilter, WorkspaceToolbar } from './components/WorkspaceToolbar';
 import { WeeklyTable } from './components/WeeklyTable';
-import { TaskModal } from './components/TaskModal';
+import { TaskModal, AutoRevisionSpec } from './components/TaskModal';
 import { CompleteTaskModal } from './components/CompleteTaskModal';
+import { RecurringRevisionModal } from './components/RecurringRevisionModal';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { StudyTimer, TimerMode } from './components/StudyTimer';
 import { NotificationsPanel } from './components/NotificationsPanel';
@@ -62,6 +69,8 @@ import { BackupModal } from './components/BackupModal';
 import { ScheduleManagerModal } from './components/ScheduleManagerModal';
 import { ImportPdfModal, PdfImportDestination } from './components/ImportPdfModal';
 import { CopyWeekModal } from './components/CopyWeekModal';
+import { DisciplineManagerModal } from './components/DisciplineManagerModal';
+import { DisciplineDetailModal, DisciplineSelection } from './components/DisciplineDetailModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { enterImmersiveMode, exitImmersiveMode } from './utils/nativeFullscreen';
 
@@ -108,6 +117,40 @@ export default function App() {
   const cards = activeSchedule.cards;
   const simulados = activeSchedule.simulados;
   const sessionLogs = activeSchedule.sessionLogs;
+  const customDisciplines = useMemo(
+    () => activeSchedule.customDisciplines || [],
+    [activeSchedule.customDisciplines]
+  );
+
+  const availableDisciplineLabels = useMemo(() => {
+    const seen = new Set<string>();
+    const defaultLabels = new Set(
+      Object.values(SUBJECT_META).map((m) => m.label.toLowerCase())
+    );
+    const list: string[] = [];
+
+    customDisciplines.forEach((d) => {
+      const trimmed = d.name.trim();
+      const key = trimmed.toLowerCase();
+      if (trimmed && !seen.has(key) && !defaultLabels.has(key)) {
+        seen.add(key);
+        list.push(trimmed);
+      }
+    });
+
+    cards.forEach((c) => {
+      if (c.subject === 'personalizada') {
+        const trimmed = (c.subjectLabel || '').trim();
+        const key = trimmed.toLowerCase();
+        if (trimmed && !seen.has(key) && !defaultLabels.has(key)) {
+          seen.add(key);
+          list.push(trimmed);
+        }
+      }
+    });
+
+    return list;
+  }, [customDisciplines, cards]);
 
   const updateActiveSchedule = useCallback(
     (updater: (sched: StudySchedule) => StudySchedule) => {
@@ -175,7 +218,7 @@ export default function App() {
   // Navigation & Filters
   const [activeView, setActiveView] = useState<ActiveView>('schedule');
   const [searchQuery, setSearchQuery] = useState('');
-  const [subjectFilter, setSubjectFilter] = useState<SubjectKey | 'all'>('all');
+  const [subjectFilter, setSubjectFilter] = useState<string>('all');
   const [kindFilter, setKindFilter] = useState<KindFilter>('all');
 
   const weeks = useMemo(() => {
@@ -208,7 +251,12 @@ export default function App() {
   const [taskModalOpen, setTaskModalOpen] = useState(false);
   const [taskModalDate, setTaskModalDate] = useState(todayIso);
   const [editingCard, setEditingCard] = useState<StudyCard | null>(null);
+  const [presetTaskDiscipline, setPresetTaskDiscipline] = useState<{
+    subject: SubjectKey;
+    customLabel?: string;
+  } | null>(null);
   const [completingCardId, setCompletingCardId] = useState<string | null>(null);
+  const [recurringPromptCard, setRecurringPromptCard] = useState<StudyCard | null>(null);
   const [timerOpen, setTimerOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
@@ -218,6 +266,10 @@ export default function App() {
   const [importPdfDestination, setImportPdfDestination] =
     useState<PdfImportDestination>('new');
   const [copyWeekOpen, setCopyWeekOpen] = useState(false);
+  const [disciplineModalOpen, setDisciplineModalOpen] = useState(false);
+  const [selectedAnalyticsDiscipline, setSelectedAnalyticsDiscipline] =
+    useState<DisciplineSelection | null>(null);
+  const [exampleBannerDismissed, setExampleBannerDismissed] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -265,7 +317,8 @@ export default function App() {
         theme,
         scheduleTitle,
         schedulesState.schedules,
-        schedulesState.activeScheduleId
+        schedulesState.activeScheduleId,
+        customDisciplines
       );
       const next = createAutoBackupSnapshot(payload, reason);
       setAutoBackups(next);
@@ -281,6 +334,7 @@ export default function App() {
       scheduleTitle,
       schedulesState.schedules,
       schedulesState.activeScheduleId,
+      customDisciplines,
     ]
   );
 
@@ -305,7 +359,7 @@ export default function App() {
         window.clearTimeout(autoBackupTimerRef.current);
       }
     };
-  }, [cards, simulados, sessionLogs, runAutoBackup]);
+  }, [cards, simulados, sessionLogs, customDisciplines, runAutoBackup]);
 
   // Study Timer State
   const [timerMode, setTimerMode] = useState<TimerMode>('pomodoro');
@@ -615,7 +669,19 @@ export default function App() {
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cards.filter((card) => {
-      if (subjectFilter !== 'all' && card.subject !== subjectFilter) return false;
+      if (subjectFilter !== 'all') {
+        if (subjectFilter.startsWith('label:')) {
+          const targetLabel = subjectFilter.slice(6).trim().toLowerCase();
+          if (
+            card.subject !== 'personalizada' ||
+            (card.subjectLabel || '').trim().toLowerCase() !== targetLabel
+          ) {
+            return false;
+          }
+        } else if (card.subject !== subjectFilter) {
+          return false;
+        }
+      }
       if (kindFilter === 'novo' && card.kind !== 'novo') return false;
       if (
         kindFilter === 'revisoes' &&
@@ -656,6 +722,47 @@ export default function App() {
     }
   };
 
+  const syncManualSessionDelta = (
+    prevLogs: StudySessionLog[],
+    card: Pick<StudyCard, 'id' | 'date' | 'subject' | 'title' | 'kindLabel'>,
+    prevSecs: number,
+    nextSecs: number
+  ): StudySessionLog[] => {
+    const delta = nextSecs - prevSecs;
+    if (delta === 0) return prevLogs;
+    if (delta > 0) {
+      return [
+        {
+          id: `log-manual-${Date.now()}`,
+          date: card.date,
+          cardId: card.id,
+          subject: card.subject,
+          title: card.title || card.kindLabel,
+          durationSeconds: delta,
+          mode: 'manual',
+          timestamp: new Date().toISOString(),
+        },
+        ...prevLogs,
+      ];
+    }
+
+    let toRemove = Math.abs(delta);
+    return prevLogs
+      .map((log) => {
+        if (toRemove <= 0 || log.cardId !== card.id || log.mode !== 'manual') {
+          return log;
+        }
+        if (log.durationSeconds <= toRemove) {
+          toRemove -= log.durationSeconds;
+          return null;
+        }
+        const remaining = log.durationSeconds - toRemove;
+        toRemove = 0;
+        return { ...log, durationSeconds: remaining };
+      })
+      .filter((log): log is StudySessionLog => log !== null);
+  };
+
   const handleConfirmComplete = (
     cardId: string,
     updates: {
@@ -687,25 +794,77 @@ export default function App() {
       )
     );
 
-    if (existing && updates.trackedSeconds > prevSecs) {
-      const delta = updates.trackedSeconds - prevSecs;
-      setSessionLogs((prev) => [
-        {
-          id: `log-manual-${Date.now()}`,
-          date: existing.date,
-          cardId: existing.id,
-          subject: existing.subject,
-          title: existing.title || existing.kindLabel,
-          durationSeconds: delta,
-          mode: 'manual',
-          timestamp: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+    if (existing && updates.trackedSeconds !== prevSecs) {
+      setSessionLogs((prev) =>
+        syncManualSessionDelta(prev, existing, prevSecs, updates.trackedSeconds)
+      );
     }
 
     setCompletingCardId(null);
-    showToast('Atividade concluída.');
+    if (existing && existing.kind === 'rev_60d') {
+      setRecurringPromptCard({
+        ...existing,
+        completed: true,
+        videoDone: updates.videoDone,
+        pdfDone: updates.pdfDone,
+        questionsDone: updates.questionsDone,
+        questionsTotal: updates.questionsTotal,
+        questionsCorrect: updates.questionsCorrect,
+        trackedSeconds: updates.trackedSeconds,
+      });
+    }
+    showToast(
+      updates.trackedSeconds > 0
+        ? `Atividade concluída (${formatHoursMinutes(updates.trackedSeconds)} contabilizados).`
+        : 'Atividade concluída.'
+    );
+  };
+
+  const handleConfirmRecurringRevision = (
+    sourceCard: StudyCard,
+    days: RecurrenceDays,
+    nextDate: string
+  ) => {
+    const maxOrder = cards
+      .filter((c) => c.date === nextDate)
+      .reduce((m, c) => Math.max(m, c.order), -1);
+
+    const nextCard: StudyCard = {
+      id: `rev-rec-${days}d-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      date: nextDate,
+      subject: sourceCard.subject,
+      subjectLabel: sourceCard.subjectLabel,
+      kind: 'rev_60d',
+      kindLabel: `Revisão recorrente (${days}d)`,
+      title: sourceCard.title,
+      materialPdf: sourceCard.materialPdf,
+      materialVideo: sourceCard.materialVideo,
+      hasVideo: false,
+      hasPdf: Boolean(sourceCard.hasPdf || sourceCard.materialPdf),
+      hasQuestions: Boolean(sourceCard.hasQuestions ?? true),
+      videoDone: false,
+      pdfDone: false,
+      questionsDone: false,
+      questionsTotal: 0,
+      questionsCorrect: 0,
+      completed: false,
+      order: maxOrder + 1,
+      notes:
+        sourceCard.notes ||
+        `Revisão recorrente a cada ${days} dias (anterior em ${formatDateFull(sourceCard.date)}).`,
+      trackedSeconds: 0,
+      estimatedMinutes: sourceCard.estimatedMinutes || 0,
+      isCustom: true,
+      disciplineColor: sourceCard.disciplineColor,
+      recurrenceDays: days,
+      sourceTopicCardId: sourceCard.sourceTopicCardId || sourceCard.id,
+    };
+
+    setCards((prev) => [...prev, nextCard]);
+    setRecurringPromptCard(null);
+    showToast(
+      `Revisão recorrente (${days} dias) agendada para ${formatDateFull(nextDate)}.`
+    );
   };
 
   const handleToggleVideo = (id: string) => {
@@ -773,35 +932,91 @@ export default function App() {
   };
 
   const handleSaveTaskModal = (
-    cardData: Omit<StudyCard, 'id' | 'order'> & { id?: string }
+    cardData: Omit<StudyCard, 'id' | 'order'> & { id?: string },
+    autoRevisions?: AutoRevisionSpec[]
   ) => {
+    const buildAutoRevisionCards = (
+      baseCards: StudyCard[],
+      sourceId: string,
+      revs: AutoRevisionSpec[]
+    ): StudyCard[] => {
+      const maxOrderByDate: Record<string, number> = {};
+      baseCards.forEach((c) => {
+        maxOrderByDate[c.date] = Math.max(maxOrderByDate[c.date] ?? -1, c.order);
+      });
+      const stamp = Date.now();
+      return revs.map((rev, idx) => {
+        const nextOrder = (maxOrderByDate[rev.date] ?? -1) + 1;
+        maxOrderByDate[rev.date] = nextOrder;
+        return {
+          id: `rev-${rev.kind}-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          date: rev.date,
+          subject: cardData.subject,
+          subjectLabel: cardData.subjectLabel,
+          kind: rev.kind,
+          kindLabel: rev.kindLabel,
+          title: cardData.title,
+          materialPdf: cardData.materialPdf,
+          materialVideo: cardData.materialVideo,
+          hasVideo: false,
+          hasPdf: Boolean(cardData.hasPdf || cardData.materialPdf),
+          hasQuestions: Boolean(cardData.hasQuestions ?? true),
+          videoDone: false,
+          pdfDone: false,
+          questionsDone: false,
+          questionsTotal: 0,
+          questionsCorrect: 0,
+          completed: false,
+          order: nextOrder,
+          notes:
+            cardData.notes ||
+            `Revisão automática do tópico de ${formatDateFull(cardData.date)}.`,
+          trackedSeconds: 0,
+          estimatedMinutes: 0,
+          isCustom: true,
+          disciplineColor: cardData.disciplineColor,
+          sourceTopicCardId: sourceId,
+        };
+      });
+    };
+
     if (cardData.id) {
       const existing = cards.find((c) => c.id === cardData.id);
       const prevSecs = existing?.trackedSeconds || 0;
       const nextSecs = cardData.trackedSeconds || 0;
 
-      setCards((prev) =>
-        prev.map((c) => (c.id === cardData.id ? { ...c, ...cardData } : c))
+      const updatedBase = cards.map((c) =>
+        c.id === cardData.id ? { ...c, ...cardData } : c
       );
+      const revCards =
+        autoRevisions && autoRevisions.length > 0
+          ? buildAutoRevisionCards(updatedBase, cardData.id, autoRevisions)
+          : [];
 
-      if (nextSecs > prevSecs) {
-        const delta = nextSecs - prevSecs;
-        setSessionLogs((prev) => [
-          {
-            id: `log-manual-${Date.now()}`,
-            date: cardData.date,
-            cardId: cardData.id,
-            subject: cardData.subject,
-            title: cardData.title || cardData.kindLabel,
-            durationSeconds: delta,
-            mode: 'manual',
-            timestamp: new Date().toISOString(),
-          },
-          ...prev,
-        ]);
+      setCards([...updatedBase, ...revCards]);
+
+      if (nextSecs !== prevSecs) {
+        setSessionLogs((prev) =>
+          syncManualSessionDelta(
+            prev,
+            {
+              id: cardData.id!,
+              date: cardData.date,
+              subject: cardData.subject,
+              title: cardData.title,
+              kindLabel: cardData.kindLabel,
+            },
+            prevSecs,
+            nextSecs
+          )
+        );
       }
 
-      showToast('Atividade atualizada.');
+      showToast(
+        revCards.length > 0
+          ? `Atividade atualizada com ${revCards.length} revisão(ões) automática(s).`
+          : 'Atividade atualizada.'
+      );
     } else {
       const maxOrder = cards
         .filter((c) => c.date === cardData.date)
@@ -812,7 +1027,13 @@ export default function App() {
         id: newId,
         order: maxOrder + 1,
       };
-      setCards((prev) => [...prev, newCard]);
+      const baseWithTopic = [...cards, newCard];
+      const revCards =
+        autoRevisions && autoRevisions.length > 0
+          ? buildAutoRevisionCards(baseWithTopic, newId, autoRevisions)
+          : [];
+
+      setCards([...baseWithTopic, ...revCards]);
 
       if ((cardData.trackedSeconds || 0) > 0) {
         setSessionLogs((prev) => [
@@ -832,14 +1053,21 @@ export default function App() {
 
       // Jump to the week of the newly created card if needed
       const monday = getMondayOfWeek(cardData.date);
-      const allWeeks = getWeeksRange([...cards.map((c) => c.date), cardData.date], {
-        isDefaultTemplate: activeSchedule.isDefaultTemplate,
-        anchorDate: activeSchedule.anchorDate,
-      });
+      const allWeeks = getWeeksRange(
+        [...cards.map((c) => c.date), cardData.date, ...revCards.map((r) => r.date)],
+        {
+          isDefaultTemplate: activeSchedule.isDefaultTemplate,
+          anchorDate: activeSchedule.anchorDate,
+        }
+      );
       const idx = allWeeks.findIndex((w) => w.monday === monday);
       if (idx >= 0) setSelectedWeekIndex(idx);
 
-      showToast('Nova tarefa adicionada ao cronograma.');
+      showToast(
+        revCards.length > 0
+          ? `Tópico novo salvo com ${revCards.length} revisão(ões) automática(s) programada(s).`
+          : 'Nova tarefa adicionada ao cronograma.'
+      );
     }
   };
 
@@ -858,6 +1086,60 @@ export default function App() {
     }
   };
 
+  const handleAddDiscipline = useCallback(
+    (name: string, color: DisciplineColorKey): CustomDiscipline | null => {
+      const trimmed = name.trim();
+      if (!trimmed) return null;
+
+      const existing = customDisciplines.find(
+        (d) => d.name.trim().toLowerCase() === trimmed.toLowerCase()
+      );
+      if (existing) {
+        showToast(`A disciplina “${existing.name}” já está cadastrada.`);
+        return existing;
+      }
+
+      const matchesDefault = Object.values(SUBJECT_META).some(
+        (m) => m.label.toLowerCase() === trimmed.toLowerCase()
+      );
+      if (matchesDefault) {
+        showToast('Essa disciplina já existe nas opções padrão.');
+        return null;
+      }
+
+      const created: CustomDiscipline = {
+        id: `disc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: trimmed,
+        color,
+      };
+
+      updateActiveSchedule((s) => ({
+        ...s,
+        customDisciplines: [...(s.customDisciplines || []), created],
+      }));
+      showToast(`Disciplina “${trimmed}” adicionada.`);
+      return created;
+    },
+    [customDisciplines, updateActiveSchedule, showToast]
+  );
+
+  const handleDeleteDiscipline = useCallback(
+    (id: string) => {
+      const target = customDisciplines.find((d) => d.id === id);
+      updateActiveSchedule((s) => ({
+        ...s,
+        customDisciplines: (s.customDisciplines || []).filter((d) => d.id !== id),
+      }));
+      if (target && subjectFilter === `label:${target.name}`) {
+        setSubjectFilter('all');
+      }
+      if (target) {
+        showToast(`Disciplina “${target.name}” removida.`);
+      }
+    },
+    [customDisciplines, updateActiveSchedule, subjectFilter, showToast]
+  );
+
   const selectBestWeekForSchedule = useCallback(
     (sched: StudySchedule) => {
       const schedWeeks = getWeeksRange(
@@ -871,6 +1153,8 @@ export default function App() {
       setSearchQuery('');
       setSubjectFilter('all');
       setKindFilter('all');
+      setSelectedAnalyticsDiscipline(null);
+      setExampleBannerDismissed(false);
       setLinkedTimerCardId(null);
       setTimerRunning(false);
     },
@@ -893,6 +1177,16 @@ export default function App() {
     }));
     selectBestWeekForSchedule(nextSched);
     showToast(`Novo cronograma “${nextSched.title}” criado.`);
+  };
+
+  const handleCreateFromExample = (title: string) => {
+    const nextSched = createExampleGuideSchedule(title);
+    setSchedulesState((prev) => ({
+      schedules: [...prev.schedules, nextSched],
+      activeScheduleId: nextSched.id,
+    }));
+    selectBestWeekForSchedule(nextSched);
+    showToast(`Modelo com exemplos “${nextSched.title}” criado.`);
   };
 
   const handleCreateFromDefault = (title: string) => {
@@ -918,6 +1212,7 @@ export default function App() {
       cards: source.cards.map((c) => ({ ...c, googleEventId: undefined })),
       simulados: source.simulados.map((sim) => ({ ...sim })),
       sessionLogs: source.sessionLogs.map((l) => ({ ...l })),
+      customDisciplines: (source.customDisciplines || []).map((d) => ({ ...d })),
     };
     setSchedulesState((prev) => ({
       schedules: [...prev.schedules, copy],
@@ -975,6 +1270,7 @@ export default function App() {
         cards: payload.cards,
         simulados: [],
         sessionLogs: [],
+        customDisciplines: [],
       };
       setSchedulesState((prev) => ({
         schedules: [...prev.schedules, newSchedule],
@@ -1090,6 +1386,7 @@ export default function App() {
         cards: payload.cards,
         simulados: payload.simulados,
         sessionLogs: payload.sessionLogs,
+        customDisciplines: payload.customDisciplines ?? s.customDisciplines ?? [],
       }));
     }
     if (payload.theme) setTheme(payload.theme);
@@ -1102,9 +1399,11 @@ export default function App() {
       ...s,
       title: DEFAULT_SCHEDULE_TITLE,
       isDefaultTemplate: true,
+      isExampleTemplate: false,
       cards: fresh,
       simulados: [],
       sessionLogs: [],
+      customDisciplines: [],
     }));
     setSelectedWeekIndex(0);
     showToast('Cronograma restaurado para o padrão original SEDUC-MA.');
@@ -1139,6 +1438,7 @@ export default function App() {
         onOpenBackup={() => setBackupOpen(true)}
         onOpenNewTask={() => {
           setEditingCard(null);
+          setPresetTaskDiscipline(null);
           setTaskModalDate(currentWeek?.dates[0] || todayIso);
           setTaskModalOpen(true);
         }}
@@ -1155,6 +1455,8 @@ export default function App() {
         onSearchChange={setSearchQuery}
         subjectFilter={subjectFilter}
         onSubjectFilterChange={setSubjectFilter}
+        availableDisciplineLabels={availableDisciplineLabels}
+        onOpenDisciplineModal={() => setDisciplineModalOpen(true)}
         kindFilter={kindFilter}
         onKindFilterChange={setKindFilter}
         theme={theme}
@@ -1166,6 +1468,51 @@ export default function App() {
         onOpenTimer={() => setTimerOpen(true)}
         showWeekControls={activeView === 'schedule'}
       />
+
+      {/* First-Time Onboarding Model Banner */}
+      {activeSchedule.isExampleTemplate &&
+        !exampleBannerDismissed &&
+        activeView === 'schedule' && (
+          <div className="border-b border-sky-200 bg-sky-50/90 dark:border-sky-900/60 dark:bg-sky-950/30">
+            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
+              <div className="flex items-start sm:items-center gap-2 text-sky-950 dark:text-sky-100">
+                <BookOpen className="mt-0.5 sm:mt-0 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+                <span>
+                  <strong className="font-semibold">Modelo de exemplo:</strong> estes cartões
+                  mostram como preencher matérias, vídeos, PDFs, questões e revisões. Edite
+                  livremente ou crie seu próprio cronograma.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImportPdfDestination('new');
+                    setImportPdfOpen(true);
+                  }}
+                  className="rounded-md border border-sky-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-sky-800 hover:bg-sky-100 dark:border-sky-800 dark:bg-slate-900 dark:text-sky-200 dark:hover:bg-sky-950 cursor-pointer"
+                >
+                  Importar PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScheduleManagerOpen(true)}
+                  className="rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-600 cursor-pointer"
+                >
+                  Criar em branco
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExampleBannerDismissed(true)}
+                  aria-label="Ocultar orientação do modelo"
+                  className="text-sky-700 hover:text-sky-950 dark:text-sky-300 dark:hover:text-white cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       {/* Automatic Deadline Alert Strip (only shown when enabled and there are pending/overdue tasks) */}
       {notifSettings.enabled &&
@@ -1217,6 +1564,7 @@ export default function App() {
             weekDates={currentWeek.dates}
             todayIso={todayIso}
             cards={filteredCards}
+            customDisciplines={customDisciplines}
             calendarEvents={calendarEvents}
             activeTimerCardId={timerRunning ? linkedTimerCardId : null}
             onToggleComplete={handleToggleComplete}
@@ -1226,11 +1574,13 @@ export default function App() {
             onMoveToDate={handleMoveToDate}
             onAddTaskForDate={(date) => {
               setEditingCard(null);
+              setPresetTaskDiscipline(null);
               setTaskModalDate(date);
               setTaskModalOpen(true);
             }}
             onEditCard={(card) => {
               setEditingCard(card);
+              setPresetTaskDiscipline(null);
               setTaskModalDate(card.date);
               setTaskModalOpen(true);
             }}
@@ -1252,6 +1602,7 @@ export default function App() {
         ) : (
           <AnalyticsDashboard
             cards={cards}
+            customDisciplines={customDisciplines}
             simulados={simulados}
             sessionLogs={sessionLogs}
             todayIso={todayIso}
@@ -1262,6 +1613,7 @@ export default function App() {
             onDeleteSimulado={(id) => {
               setSimulados((prev) => prev.filter((s) => s.id !== id));
             }}
+            onSelectDiscipline={(selection) => setSelectedAnalyticsDiscipline(selection)}
           />
         )}
       </main>
@@ -1271,9 +1623,13 @@ export default function App() {
         isOpen={taskModalOpen}
         initialDate={taskModalDate}
         editingCard={editingCard}
+        customDisciplines={customDisciplines}
+        initialPresetDiscipline={presetTaskDiscipline}
+        onAddDiscipline={handleAddDiscipline}
         onClose={() => {
           setTaskModalOpen(false);
           setEditingCard(null);
+          setPresetTaskDiscipline(null);
         }}
         onSave={handleSaveTaskModal}
       />
@@ -1282,6 +1638,13 @@ export default function App() {
         card={completingCard}
         onClose={() => setCompletingCardId(null)}
         onConfirmComplete={handleConfirmComplete}
+      />
+
+      <RecurringRevisionModal
+        card={recurringPromptCard}
+        todayIso={todayIso}
+        onClose={() => setRecurringPromptCard(null)}
+        onConfirmRecurrence={handleConfirmRecurringRevision}
       />
 
       <StudyTimer
@@ -1382,7 +1745,8 @@ export default function App() {
             theme,
             scheduleTitle,
             schedulesState.schedules,
-            schedulesState.activeScheduleId
+            schedulesState.activeScheduleId,
+            customDisciplines
           );
           downloadJsonFile(payload);
           showToast('Backup JSON exportado.');
@@ -1410,6 +1774,7 @@ export default function App() {
         onClose={() => setScheduleManagerOpen(false)}
         onSelectSchedule={handleSelectSchedule}
         onCreateBlankSchedule={handleCreateBlankSchedule}
+        onCreateFromExample={handleCreateFromExample}
         onCreateFromDefault={handleCreateFromDefault}
         onOpenImportPdfNew={() => {
           setImportPdfDestination('new');
@@ -1436,6 +1801,38 @@ export default function App() {
         allCards={cards}
         onClose={() => setCopyWeekOpen(false)}
         onConfirmCopy={handleConfirmCopyWeek}
+      />
+
+      <DisciplineManagerModal
+        isOpen={disciplineModalOpen}
+        customDisciplines={customDisciplines}
+        onClose={() => setDisciplineModalOpen(false)}
+        onAddDiscipline={(name, color) => {
+          handleAddDiscipline(name, color);
+        }}
+        onDeleteDiscipline={handleDeleteDiscipline}
+      />
+
+      <DisciplineDetailModal
+        selection={selectedAnalyticsDiscipline}
+        cards={cards}
+        simulados={simulados}
+        todayIso={todayIso}
+        onClose={() => setSelectedAnalyticsDiscipline(null)}
+        onToggleComplete={handleToggleComplete}
+        onEditCard={(card) => {
+          setEditingCard(card);
+          setPresetTaskDiscipline(null);
+          setTaskModalDate(card.date);
+          setTaskModalOpen(true);
+        }}
+        onJumpToDate={handleJumpToDate}
+        onAddTaskForDiscipline={(sel) => {
+          setEditingCard(null);
+          setPresetTaskDiscipline({ subject: sel.subject, customLabel: sel.customLabel });
+          setTaskModalDate(currentWeek?.dates[0] || todayIso);
+          setTaskModalOpen(true);
+        }}
       />
 
       {!isTimerFullscreen && <OfflineIndicator />}

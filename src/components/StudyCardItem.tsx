@@ -10,11 +10,17 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { StudyCard, SUBJECT_META } from '../types/schedule';
+import {
+  CustomDiscipline,
+  DISCIPLINE_COLOR_META,
+  StudyCard,
+  SUBJECT_META,
+} from '../types/schedule';
 import { DAY_NAMES_SHORT_PT, formatDateShort, formatHoursMinutes } from '../utils/dateUtils';
 
 interface StudyCardItemProps {
   card: StudyCard;
+  customDisciplines?: CustomDiscipline[];
   weekDates: string[];
   isActiveTimerCard: boolean;
   isBeingDragged?: boolean;
@@ -42,6 +48,7 @@ const INTERACTIVE_SELECTOR =
 
 export const StudyCardItem: React.FC<StudyCardItemProps> = ({
   card,
+  customDisciplines = [],
   weekDates,
   isActiveTimerCard,
   isBeingDragged = false,
@@ -59,14 +66,21 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
   onPointerDragStart,
 }) => {
   const [showMoveMenu, setShowMoveMenu] = useState(false);
-  const meta = SUBJECT_META[card.subject] || SUBJECT_META.personalizada;
-  const displaySubjectLabel =
-    card.isCustom && card.subjectLabel
-      ? card.subjectLabel
-      : card.subject === 'personalizada' ||
-          (card.subjectLabel && card.subjectLabel !== meta.label)
-        ? card.subjectLabel
-        : meta.shortLabel;
+  const baseMeta = SUBJECT_META[card.subject] || SUBJECT_META.personalizada;
+  const matchedCustom =
+    card.subject === 'personalizada'
+      ? customDisciplines.find(
+          (d) =>
+            d.name.trim().toLowerCase() === (card.subjectLabel || '').trim().toLowerCase()
+        )
+      : undefined;
+  const customColorKey = card.disciplineColor || matchedCustom?.color;
+  const colorMeta =
+    card.subject === 'personalizada' && customColorKey && DISCIPLINE_COLOR_META[customColorKey]
+      ? DISCIPLINE_COLOR_META[customColorKey]
+      : null;
+  const meta = colorMeta ? { ...baseMeta, ...colorMeta } : baseMeta;
+  const displaySubjectLabel = card.subjectLabel?.trim() || baseMeta.label;
   const isRevision =
     card.kind === 'rev_24h' ||
     card.kind === 'rev_7d' ||
@@ -136,7 +150,15 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0">
+          {card.trackedSeconds > 0 && (
+            <span
+              title="Tempo estudado registrado"
+              className="font-mono-tabular text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+            >
+              {formatHoursMinutes(card.trackedSeconds)}
+            </span>
+          )}
           <button
             type="button"
             onClick={() => onEdit(card)}
@@ -167,37 +189,37 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       data-dragging={isBeingDragged ? 'true' : undefined}
       onPointerDown={handleCardPointerDown}
       onDoubleClick={() => onEdit(card)}
-      className={`group relative rounded-xl border p-3 shadow-2xs transition-all duration-150 select-none ${cardSurfaceClass} ${
+      className={`group relative rounded-xl border p-2.5 sm:p-3 shadow-2xs transition-all duration-150 select-none ${cardSurfaceClass} ${
         isBeingDragged
           ? 'opacity-25 scale-[0.98] ring-1 ring-dashed ring-sky-400 pointer-events-none'
           : 'hover:-translate-y-0.5 hover:shadow-sm'
       }`}
     >
       {/* Top quiet unboxed metadata row + enlarged touch drag handle + completion toggle */}
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-start gap-1 min-w-0">
+      <div className="flex items-start justify-between gap-1.5">
+        <div className="flex flex-1 items-start gap-1 min-w-0">
           <span
             data-drag-handle="true"
             role="button"
             tabIndex={-1}
             aria-label="Arrastar cartão"
             title="Arraste para reordenar ou mover para outro dia"
-            className="-ml-1 -mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none"
+            className="-ml-1 -mt-0.5 flex h-7 w-6 shrink-0 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:text-slate-500 dark:hover:bg-slate-800 dark:hover:text-slate-300 cursor-grab active:cursor-grabbing touch-none"
           >
             <GripVertical className="h-4 w-4" />
           </span>
 
-          <div className="min-w-0 pt-0.5 text-[11px] leading-snug break-words">
+          <div className="flex flex-1 flex-wrap items-baseline gap-x-1 min-w-0 pt-0.5 text-[11px] leading-snug break-normal">
             <span className={`font-semibold ${meta.textClass}`}>{displaySubjectLabel}</span>
-            <span className="mx-1 text-slate-400 dark:text-slate-600" aria-hidden="true">
+            <span className="text-slate-400 dark:text-slate-600" aria-hidden="true">
               ·
             </span>
             <span
-              className={
+              className={`break-normal ${
                 isRevision
                   ? 'font-bold uppercase tracking-wide text-slate-800 dark:text-slate-100'
                   : 'font-medium text-slate-600 dark:text-slate-400'
-              }
+              }`}
             >
               {card.kindLabel}
             </span>
@@ -221,7 +243,7 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
       {/* Main Topic Title */}
       {card.title && (
         <h4
-          className={`mt-1.5 text-[13px] font-medium leading-snug break-words ${
+          className={`mt-1.5 text-[13px] font-medium leading-snug break-normal ${
             card.completed
               ? 'text-slate-400 line-through dark:text-slate-500'
               : 'text-slate-900 dark:text-slate-100'
@@ -233,14 +255,14 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
 
       {/* PDF / Video study reference text */}
       {(card.materialPdf || card.materialVideo) && (
-        <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-          {card.materialPdf && <p className="break-words">PDF: {card.materialPdf}</p>}
-          {card.materialVideo && <p className="break-words">Vídeo: {card.materialVideo}</p>}
+        <div className="mt-1.5 space-y-0.5 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400 break-normal">
+          {card.materialPdf && <p>PDF: {card.materialPdf}</p>}
+          {card.materialVideo && <p>Vídeo: {card.materialVideo}</p>}
         </div>
       )}
 
       {card.notes && (
-        <p className="mt-1.5 text-[11px] italic break-words text-slate-500 dark:text-slate-400">
+        <p className="mt-1.5 text-[11px] italic break-normal text-slate-500 dark:text-slate-400">
           {card.notes}
         </p>
       )}
