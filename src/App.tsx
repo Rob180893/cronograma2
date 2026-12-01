@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Bell, BookOpen, Coffee, RotateCcw, X } from 'lucide-react';
+import { Bell, RotateCcw, X } from 'lucide-react';
 import {
   AutoBackupSnapshot,
   CalendarEventItem,
@@ -54,7 +54,7 @@ import {
   upsertStudyCardToCalendar,
 } from './services/googleCalendar';
 import { ActiveView, TopBar } from './components/TopBar';
-import { KindFilter, WorkspaceToolbar } from './components/WorkspaceToolbar';
+import { KindFilter, WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { WeeklyTable } from './components/WeeklyTable';
 import { TaskModal, AutoRevisionSpec } from './components/TaskModal';
 import { CompleteTaskModal } from './components/CompleteTaskModal';
@@ -297,6 +297,16 @@ export default function App() {
   const [copyWeekOpen, setCopyWeekOpen] = useState(false);
   const [disciplineModalOpen, setDisciplineModalOpen] = useState(false);
   const [recalculateOpen, setRecalculateOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem('agendaativa_sidebar_open');
+      if (saved === 'true') return true;
+      if (saved === 'false') return false;
+      return typeof window !== 'undefined' ? window.innerWidth >= 1024 : true;
+    } catch {
+      return true;
+    }
+  });
   const [recalcUndoSnapshot, setRecalcUndoSnapshot] = useState<RecalcUndoSnapshot | null>(() =>
     loadRecalcUndoSnapshot()
   );
@@ -321,6 +331,14 @@ export default function App() {
     }, durationMs);
     return () => window.clearTimeout(t);
   }, [toastMessage, toastWithUndo]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('agendaativa_sidebar_open', String(sidebarOpen));
+    } catch {
+      // ignore storage errors
+    }
+  }, [sidebarOpen]);
 
   useEffect(() => {
     try {
@@ -1684,211 +1702,125 @@ export default function App() {
           setTaskModalDate(currentWeek?.dates[0] || todayIso);
           setTaskModalOpen(true);
         }}
+        isSidebarOpen={sidebarOpen}
+        onToggleSidebar={() => setSidebarOpen((open) => !open)}
       />
 
-      <WorkspaceToolbar
-        scheduleTitle={scheduleTitle}
-        weeks={weeks}
-        selectedWeekIndex={selectedWeekIndex}
-        onSelectWeekIndex={setSelectedWeekIndex}
-        onJumpToToday={() => handleJumpToDate(todayIso)}
-        onOpenCopyWeek={() => setCopyWeekOpen(true)}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        subjectFilter={subjectFilter}
-        onSubjectFilterChange={setSubjectFilter}
-        availableDisciplineLabels={availableDisciplineLabels}
-        onOpenDisciplineModal={() => setDisciplineModalOpen(true)}
-        kindFilter={kindFilter}
-        onKindFilterChange={setKindFilter}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-        pendingNotificationsCount={activeReminderCount}
-        overdueCount={rawOverdueCount}
-        canUndoRecalculation={canUndoRecalculation}
-        onOpenNotifications={() => setNotificationsOpen(true)}
-        onOpenRecalculate={() => setRecalculateOpen(true)}
-        onUndoRecalculation={handleUndoRecalculation}
-        timerRunning={timerRunning}
-        timerDisplaySeconds={currentTimerDisplaySeconds}
-        activeBreakSuggested={activeBreakSuggested}
-        onOpenTimer={() => setTimerOpen(true)}
-        showWeekControls={activeView === 'schedule'}
-      />
+      <div className="mx-auto flex max-w-[1680px] min-h-[calc(100vh-64px)]">
+        <WorkspaceSidebar
+          isOpen={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          scheduleTitle={scheduleTitle}
+          weeks={weeks}
+          selectedWeekIndex={selectedWeekIndex}
+          onSelectWeekIndex={setSelectedWeekIndex}
+          onJumpToToday={() => handleJumpToDate(todayIso)}
+          onOpenCopyWeek={() => setCopyWeekOpen(true)}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          subjectFilter={subjectFilter}
+          onSubjectFilterChange={setSubjectFilter}
+          availableDisciplineLabels={availableDisciplineLabels}
+          onOpenDisciplineModal={() => setDisciplineModalOpen(true)}
+          kindFilter={kindFilter}
+          onKindFilterChange={setKindFilter}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          pendingNotificationsCount={activeReminderCount}
+          overdueCount={rawOverdueCount}
+          todayPendingCount={todayPendingCards.length}
+          canUndoRecalculation={canUndoRecalculation}
+          onOpenNotifications={() => setNotificationsOpen(true)}
+          onOpenRecalculate={() => setRecalculateOpen(true)}
+          onUndoRecalculation={handleUndoRecalculation}
+          timerRunning={timerRunning}
+          timerDisplaySeconds={currentTimerDisplaySeconds}
+          activeBreakSuggested={activeBreakSuggested}
+          isBreakActive={isBreakActive}
+          onStartActiveBreak={handleStartActiveBreak}
+          onDismissBreakSuggestion={handleDismissBreakSuggestion}
+          onOpenTimer={() => setTimerOpen(true)}
+          showWeekControls={activeView === 'schedule'}
+          showReminderNotice={
+            notifSettings.enabled && activeReminderCount > 0 && !bannerReminderDismissed
+          }
+          onDismissReminderNotice={() => setBannerReminderDismissed(true)}
+          showExampleNotice={
+            Boolean(activeSchedule.isExampleTemplate) &&
+            !exampleBannerDismissed &&
+            activeView === 'schedule'
+          }
+          onDismissExampleNotice={() => setExampleBannerDismissed(true)}
+        />
 
-      {/* Visual Active Break Strip when Timer is Minimized */}
-      {!timerOpen && activeBreakSuggested && !isBreakActive && (
-        <div
-          role="alert"
-          className="border-b border-emerald-300 bg-emerald-50/95 dark:border-emerald-800/70 dark:bg-emerald-950/50"
-        >
-          <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
-            <div className="flex items-center gap-2 text-emerald-950 dark:text-emerald-100">
-              <Coffee className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-              <span>
-                <strong className="font-semibold">50 min de estudo contínuo!</strong> Sugestão de
-                pausa ativa: faça um alongamento de 5 minutos.
-              </span>
-            </div>
-            <div className="flex items-center gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={handleStartActiveBreak}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 cursor-pointer"
-              >
-                <Coffee className="h-3 w-3" />
-                <span>Iniciar pausa (5 min)</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleDismissBreakSuggestion}
-                className="rounded-lg border border-emerald-300 bg-white px-2.5 py-1 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-slate-900 dark:text-emerald-300 cursor-pointer"
-              >
-                Dispensar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* First-Time Onboarding Model Banner */}
-      {activeSchedule.isExampleTemplate &&
-        !exampleBannerDismissed &&
-        activeView === 'schedule' && (
-          <div className="border-b border-sky-200 bg-sky-50/90 dark:border-sky-900/60 dark:bg-sky-950/30">
-            <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 text-xs sm:px-6">
-              <div className="flex items-start sm:items-center gap-2 text-sky-950 dark:text-sky-100">
-                <BookOpen className="mt-0.5 sm:mt-0 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-                <span>
-                  <strong className="font-semibold">Modelo de exemplo:</strong> estes cartões
-                  mostram como preencher matérias, vídeos, PDFs, questões e revisões. Edite
-                  livremente ou use <strong>Novo cronograma</strong> / <strong>Importar PDF</strong> no topo.
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setExampleBannerDismissed(true)}
-                aria-label="Ocultar orientação do modelo"
-                className="ml-auto text-sky-700 hover:text-sky-950 dark:text-sky-300 dark:hover:text-white cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-      {/* Automatic Deadline Alert Strip (only shown when enabled and there are pending/overdue tasks) */}
-      {notifSettings.enabled &&
-        activeReminderCount > 0 &&
-        !bannerReminderDismissed && (
-          <div className="border-b border-amber-200 bg-amber-50/90 dark:border-amber-900/60 dark:bg-amber-950/30">
-            <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-2 text-xs sm:px-6">
-              <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200">
-                <Bell className="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
-                <span>
-                  Lembrete automático:{' '}
-                  {overdueCards.length > 0 && (
-                    <strong className="font-semibold">
-                      {overdueCards.length} atrasada(s)
-                    </strong>
-                  )}
-                  {overdueCards.length > 0 && todayPendingCards.length > 0 && ' e '}
-                  {todayPendingCards.length > 0 && (
-                    <strong className="font-semibold">
-                      {todayPendingCards.length} pendente(s) para hoje
-                    </strong>
-                  )}
-                  .
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setNotificationsOpen(true)}
-                  className="font-semibold underline underline-offset-2 hover:text-amber-700 dark:hover:text-amber-100 cursor-pointer"
-                >
-                  Ver lembretes
-                </button>
-                {overdueCards.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRecalculateOpen(true)}
-                    className="rounded-md border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/70 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Recalcular atrasos
-                  </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setBannerReminderDismissed(true)}
-                aria-label="Ocultar aviso"
-                className="text-amber-700 hover:text-amber-900 dark:text-amber-300 dark:hover:text-amber-100 cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-      {/* Main Content */}
-      <main className="pb-12">
-        {activeView === 'schedule' && currentWeek ? (
-          <WeeklyTable
-            weekDates={currentWeek.dates}
-            todayIso={todayIso}
-            cards={filteredCards}
-            customDisciplines={customDisciplines}
-            calendarEvents={calendarEvents}
-            activeTimerCardId={timerRunning ? linkedTimerCardId : null}
-            onToggleComplete={handleToggleComplete}
-            onToggleVideo={handleToggleVideo}
-            onTogglePdf={handleTogglePdf}
-            onToggleQuestions={handleToggleQuestions}
-            onMoveToDate={handleMoveToDate}
-            onAddTaskForDate={(date) => {
-              setEditingCard(null);
-              setPresetTaskDiscipline(null);
-              setTaskModalDate(date);
-              setTaskModalOpen(true);
-            }}
-            onEditCard={(card) => {
-              setEditingCard(card);
-              setPresetTaskDiscipline(null);
-              setTaskModalDate(card.date);
-              setTaskModalOpen(true);
-            }}
-            onDeleteCard={handleDeleteCard}
-            onStartTimer={(card) => {
-              setLinkedTimerCardId(card.id);
-              if (card.kind === 'prova') {
-                setTimerMode('countdown');
-                setCountdownSeconds(240 * 60);
-              } else {
-                setTimerMode('pomodoro');
+        {/* Main Content */}
+        <main className="flex-1 min-w-0 pb-12">
+          {activeView === 'schedule' && currentWeek ? (
+            <WeeklyTable
+              weekDates={currentWeek.dates}
+              todayIso={todayIso}
+              cards={filteredCards}
+              customDisciplines={customDisciplines}
+              calendarEvents={calendarEvents}
+              activeTimerCardId={timerRunning ? linkedTimerCardId : null}
+              weekLabel={currentWeek.label}
+              canPrevWeek={selectedWeekIndex > 0}
+              canNextWeek={selectedWeekIndex < weeks.length - 1}
+              onPrevWeek={() => setSelectedWeekIndex((i) => Math.max(0, i - 1))}
+              onNextWeek={() =>
+                setSelectedWeekIndex((i) => Math.min(weeks.length - 1, i + 1))
               }
-              setElapsedSeconds(0);
-              setTimerRunning(true);
-              setTimerOpen(true);
-              enterImmersiveMode();
-            }}
-          />
-        ) : (
-          <AnalyticsDashboard
-            cards={cards}
-            customDisciplines={customDisciplines}
-            simulados={simulados}
-            sessionLogs={sessionLogs}
-            todayIso={todayIso}
-            onAddSimulado={(score) => {
-              setSimulados((prev) => [...prev, { ...score, id: `sim-${Date.now()}` }]);
-              showToast('Resultado do simulado registrado.');
-            }}
-            onDeleteSimulado={(id) => {
-              setSimulados((prev) => prev.filter((s) => s.id !== id));
-            }}
-            onSelectDiscipline={(selection) => setSelectedAnalyticsDiscipline(selection)}
-          />
-        )}
-      </main>
+              onToggleComplete={handleToggleComplete}
+              onToggleVideo={handleToggleVideo}
+              onTogglePdf={handleTogglePdf}
+              onToggleQuestions={handleToggleQuestions}
+              onMoveToDate={handleMoveToDate}
+              onAddTaskForDate={(date) => {
+                setEditingCard(null);
+                setPresetTaskDiscipline(null);
+                setTaskModalDate(date);
+                setTaskModalOpen(true);
+              }}
+              onEditCard={(card) => {
+                setEditingCard(card);
+                setPresetTaskDiscipline(null);
+                setTaskModalDate(card.date);
+                setTaskModalOpen(true);
+              }}
+              onDeleteCard={handleDeleteCard}
+              onStartTimer={(card) => {
+                setLinkedTimerCardId(card.id);
+                if (card.kind === 'prova') {
+                  setTimerMode('countdown');
+                  setCountdownSeconds(240 * 60);
+                } else {
+                  setTimerMode('pomodoro');
+                }
+                setElapsedSeconds(0);
+                setTimerRunning(true);
+                setTimerOpen(true);
+                enterImmersiveMode();
+              }}
+            />
+          ) : (
+            <AnalyticsDashboard
+              cards={cards}
+              customDisciplines={customDisciplines}
+              simulados={simulados}
+              sessionLogs={sessionLogs}
+              todayIso={todayIso}
+              onAddSimulado={(score) => {
+                setSimulados((prev) => [...prev, { ...score, id: `sim-${Date.now()}` }]);
+                showToast('Resultado do simulado registrado.');
+              }}
+              onDeleteSimulado={(id) => {
+                setSimulados((prev) => prev.filter((s) => s.id !== id));
+              }}
+              onSelectDiscipline={(selection) => setSelectedAnalyticsDiscipline(selection)}
+            />
+          )}
+        </main>
+      </div>
 
       {/* Modals & Drawers */}
       <TaskModal

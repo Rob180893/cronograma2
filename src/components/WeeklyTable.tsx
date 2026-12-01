@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Calendar, Move, Plus, Sun } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Move, Plus, Sun } from 'lucide-react';
 import { CalendarEventItem, CustomDiscipline, StudyCard, SUBJECT_META } from '../types/schedule';
 import {
   DAY_NAMES_PT,
@@ -25,6 +25,11 @@ interface WeeklyTableProps {
   onEditCard: (card: StudyCard) => void;
   onDeleteCard: (id: string) => void;
   onStartTimer: (card: StudyCard) => void;
+  weekLabel?: string;
+  canPrevWeek?: boolean;
+  canNextWeek?: boolean;
+  onPrevWeek?: () => void;
+  onNextWeek?: () => void;
 }
 
 interface DragSession {
@@ -74,6 +79,11 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
   onEditCard,
   onDeleteCard,
   onStartTimer,
+  weekLabel,
+  canPrevWeek = false,
+  canNextWeek = false,
+  onPrevWeek,
+  onNextWeek,
 }) => {
   const [mobileSelectedDayIdx, setMobileSelectedDayIdx] = useState<number>(() => {
     const todayIdx = weekDates.indexOf(todayIso);
@@ -841,13 +851,40 @@ export const WeeklyTable: React.FC<WeeklyTableProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+    <div className="w-full px-3 py-4 sm:px-5">
       {/* Week Header Context Bar */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-2xs dark:border-slate-800 dark:bg-slate-900">
         <div>
-          <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            {getMonthNamePt(weekDates[3] || weekDates[0])}
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              {getMonthNamePt(weekDates[3] || weekDates[0])}
+            </h1>
+            {weekLabel && onPrevWeek && onNextWeek && (
+              <div className="flex items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
+                <button
+                  type="button"
+                  onClick={onPrevWeek}
+                  disabled={!canPrevWeek}
+                  aria-label="Semana anterior"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                </button>
+                <span className="font-mono-tabular px-1 font-medium text-slate-600 dark:text-slate-300">
+                  {weekLabel}
+                </span>
+                <button
+                  type="button"
+                  onClick={onNextWeek}
+                  disabled={!canNextWeek}
+                  aria-label="Próxima semana"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-slate-200 bg-slate-50 text-slate-600 hover:bg-sky-50 hover:text-sky-700 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Segure e arraste pelo ícone lateral (ou pelo cartão) para subir, descer ou trocar de dia.
           </p>
