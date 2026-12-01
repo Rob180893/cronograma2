@@ -2,10 +2,12 @@ import React from 'react';
 import {
   Bell,
   BookPlus,
+  CalendarSync,
   ChevronLeft,
   ChevronRight,
   Copy,
   Moon,
+  RotateCcw,
   Search,
   Sun,
   Timer,
@@ -34,7 +36,11 @@ interface WorkspaceToolbarProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   pendingNotificationsCount: number;
+  overdueCount?: number;
+  canUndoRecalculation?: boolean;
   onOpenNotifications: () => void;
+  onOpenRecalculate?: () => void;
+  onUndoRecalculation?: () => void;
   timerRunning: boolean;
   timerDisplaySeconds: number;
   activeBreakSuggested?: boolean;
@@ -60,7 +66,11 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
   theme,
   onToggleTheme,
   pendingNotificationsCount,
+  overdueCount = 0,
+  canUndoRecalculation = false,
   onOpenNotifications,
+  onOpenRecalculate,
+  onUndoRecalculation,
   timerRunning,
   timerDisplaySeconds,
   activeBreakSuggested = false,
@@ -209,6 +219,31 @@ export const WorkspaceToolbar: React.FC<WorkspaceToolbarProps> = ({
                 </span>
               )}
             </button>
+
+            {overdueCount > 0 && onOpenRecalculate && (
+              <button
+                type="button"
+                onClick={onOpenRecalculate}
+                title={`Recalcular ${overdueCount} card(s) atrasado(s)`}
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-3 text-sm font-semibold text-sky-700 shadow-2xs hover:bg-sky-100 dark:border-sky-700/70 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-950/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <CalendarSync className="h-4 w-4" aria-hidden="true" />
+                <span>Recalcular</span>
+                <span className="font-mono-tabular text-xs">({overdueCount})</span>
+              </button>
+            )}
+
+            {canUndoRecalculation && onUndoRecalculation && (
+              <button
+                type="button"
+                onClick={onUndoRecalculation}
+                title="Voltar o cronograma para antes do último recálculo"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 text-sm font-semibold text-amber-800 shadow-2xs hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-950/80 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                <span>Desfazer recálculo</span>
+              </button>
+            )}
 
             <button
               type="button"

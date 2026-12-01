@@ -1,5 +1,5 @@
 import React from 'react';
-import { Bell, CalendarClock, Check, Clock, X } from 'lucide-react';
+import { Bell, CalendarClock, CalendarSync, Check, Clock, X } from 'lucide-react';
 import { NotificationSettings, StudyCard, SUBJECT_META } from '../types/schedule';
 import { formatDateFull } from '../utils/dateUtils';
 
@@ -15,6 +15,7 @@ interface NotificationsPanelProps {
   onJumpToDate: (date: string) => void;
   onSnoozeToday: (id: string) => void;
   onRequestBrowserPermission: () => void;
+  onOpenRecalculate?: () => void;
 }
 
 export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
@@ -29,6 +30,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
   onJumpToDate,
   onSnoozeToday,
   onRequestBrowserPermission,
+  onOpenRecalculate,
 }) => {
   if (!isOpen) return null;
 
@@ -209,9 +211,24 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
             <>
               {overdueCards.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-xs font-semibold text-rose-700 dark:text-rose-400">
-                    Prazos atrasados ({overdueCards.length})
-                  </h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold text-rose-700 dark:text-rose-400">
+                      Prazos atrasados ({overdueCards.length})
+                    </h3>
+                    {onOpenRecalculate && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenRecalculate();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700 hover:bg-sky-100 dark:border-sky-800/70 dark:bg-sky-950/50 dark:text-sky-300 dark:hover:bg-sky-950/80 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <CalendarSync className="h-3 w-3" aria-hidden="true" />
+                        <span>Recalcular atrasos</span>
+                      </button>
+                    )}
+                  </div>
                   {overdueCards.map((c) =>
                     renderCardRow(c, 'Atrasada', 'text-rose-600 dark:text-rose-400')
                   )}

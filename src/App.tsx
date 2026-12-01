@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Bell, BookOpen, Coffee, X } from 'lucide-react';
+import { Bell, BookOpen, Coffee, RotateCcw, X } from 'lucide-react';
 import {
   AutoBackupSnapshot,
   CalendarEventItem,
@@ -69,6 +69,8 @@ import { ImportPdfModal, PdfImportDestination } from './components/ImportPdfModa
 import { CopyWeekModal } from './components/CopyWeekModal';
 import { DisciplineManagerModal } from './components/DisciplineManagerModal';
 import { DisciplineDetailModal, DisciplineSelection } from './components/DisciplineDetailModal';
+import { RecalculateScheduleModal } from './components/RecalculateScheduleModal';
+import { RecalculateResult } from './services/scheduleRecalculator';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { enterImmersiveMode, exitImmersiveMode } from './utils/nativeFullscreen';
 
@@ -97,6 +99,32 @@ function playTimerChime() {
 
 const ACTIVE_BREAK_THRESHOLD_SECONDS = 50 * 60; // 50 minutes of continuous study
 const ACTIVE_BREAK_DURATION_SECONDS = 5 * 60; // 5-minute stretch break
+const RECALC_UNDO_STORAGE_KEY = 'agendaativa_recalc_undo_v1';
+
+interface RecalcUndoSnapshot {
+  scheduleId: string;
+  cards: StudyCard[];
+  selectedWeekIndex: number;
+  createdAt: string;
+}
+
+function loadRecalcUndoSnapshot(): RecalcUndoSnapshot | null {
+  try {
+    const raw = localStorage.getItem(RECALC_UNDO_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RecalcUndoSnapshot;
+    if (
+      parsed &&
+      typeof parsed.scheduleId === 'string' &&
+      Array.isArray(parsed.cards)
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
 export default function App() {
   const todayIso = getTodayIso();
@@ -268,21 +296,43 @@ export default function App() {
     useState<PdfImportDestination>('new');
   const [copyWeekOpen, setCopyWeekOpen] = useState(false);
   const [disciplineModalOpen, setDisciplineModalOpen] = useState(false);
+  const [recalculateOpen, setRecalculateOpen] = useState(false);
+  const [recalcUndoSnapshot, setRecalcUndoSnapshot] = useState<RecalcUndoSnapshot | null>(() =>
+    loadRecalcUndoSnapshot()
+  );
   const [selectedAnalyticsDiscipline, setSelectedAnalyticsDiscipline] =
     useState<DisciplineSelection | null>(null);
   const [exampleBannerDismissed, setExampleBannerDismissed] = useState(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const showToast = useCallback((msg: string) => {
+  const [toastWithUndo, setToastWithUndo] = useState(false);
+  const showToast = useCallback((msg: string, withUndo = false) => {
     setToastMessage(msg);
+    setToastWithUndo(withUndo);
   }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const t = window.setTimeout(() => setToastMessage(null), 4000);
+    const durationMs = toastWithUndo ? 10000 : 4000;
+    const t = window.setTimeout(() => {
+      setToastMessage(null);
+      setToastWithUndo(false);
+    }, durationMs);
     return () => window.clearTimeout(t);
-  }, [toastMessage]);
+  }, [toastMessage, toastWithUndo]);
+
+  useEffect(() => {
+    try {
+      if (recalcUndoSnapshot) {
+        localStorage.setItem(RECALC_UNDO_STORAGE_KEY, JSON.stringify(recalcUndoSnapshot));
+      } else {
+        localStorage.removeItem(RECALC_UNDO_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [recalcUndoSnapshot]);
 
   // Apply Dark Mode class on <html>
   useEffect(() => {
@@ -551,6 +601,11 @@ export default function App() {
   };
 
   // Automatic Deadline Notifications
+  const rawOverdueCount = useMemo(
+    () => cards.filter((c) => c.kind !== 'folga' && !c.completed && c.date < todayIso).length,
+    [cards, todayIso]
+  );
+
   const { overdueCards, todayPendingCards, upcomingCards, activeReminderCount } = useMemo(() => {
     const threeDaysAhead = addDaysIso(todayIso, 3);
     const notSnoozed = (c: StudyCard) => notifSettings.snoozedDates[c.id] !== todayIso;
@@ -1521,6 +1576,70 @@ export default function App() {
     showToast('Backup restaurado com sucesso.');
   };
 
+  const canUndoRecalculation =
+    Boolean(recalcUndoSnapshot && recalcUndoSnapshot.scheduleId === activeSchedule.id);
+
+  const handleApplyRecalculation = (result: RecalculateResult, startDate: string) => {
+    runAutoBackup('Antes de recalcular atrasos');
+    setRecalcUndoSnapshot({
+      scheduleId: activeSchedule.id,
+      cards: cards.map((c) => ({ ...c })),
+      selectedWeekIndex,
+      createdAt: new Date().toISOString(),
+    });
+    const keptIds = new Set(result.nextCards.map((c) => c.id));
+    setCards(result.nextCards);
+    if (linkedTimerCardId && !keptIds.has(linkedTimerCardId)) {
+      setLinkedTimerCardId(null);
+    }
+    setRecalculateOpen(false);
+
+    const schedWeeks = getWeeksRange(
+      result.nextCards.map((c) => c.date),
+      {
+        isDefaultTemplate: activeSchedule.isDefaultTemplate,
+        anchorDate: activeSchedule.anchorDate,
+      }
+    );
+    const targetMon = getMondayOfWeek(startDate);
+    const idx = schedWeeks.findIndex((w) => w.monday === targetMon);
+    if (idx >= 0) {
+      setSelectedWeekIndex(idx);
+      setActiveView('schedule');
+    }
+
+    const parts: string[] = [];
+    if (result.stats.movedCount > 0) parts.push(`${result.stats.movedCount} reagendado(s)`);
+    if (result.stats.discardedCount > 0) parts.push(`${result.stats.discardedCount} revisão(ões) descartada(s)`);
+    if (result.stats.mergedCount > 0) parts.push(`${result.stats.mergedCount} mesclado(s)`);
+    showToast(
+      parts.length > 0
+        ? `Cronograma recalculado: ${parts.join(', ')}.`
+        : 'Cronograma recalculado.',
+      true
+    );
+  };
+
+  const handleUndoRecalculation = () => {
+    if (!recalcUndoSnapshot || recalcUndoSnapshot.scheduleId !== activeSchedule.id) return;
+    setCards(recalcUndoSnapshot.cards);
+    const restoredWeeks = getWeeksRange(
+      recalcUndoSnapshot.cards.map((c) => c.date),
+      {
+        isDefaultTemplate: activeSchedule.isDefaultTemplate,
+        anchorDate: activeSchedule.anchorDate,
+      }
+    );
+    if (
+      recalcUndoSnapshot.selectedWeekIndex >= 0 &&
+      recalcUndoSnapshot.selectedWeekIndex < restoredWeeks.length
+    ) {
+      setSelectedWeekIndex(recalcUndoSnapshot.selectedWeekIndex);
+    }
+    setRecalcUndoSnapshot(null);
+    showToast('Modificações do recálculo desfeitas.');
+  };
+
   const currentTimerDisplaySeconds =
     timerMode === 'stopwatch'
       ? elapsedSeconds
@@ -1585,7 +1704,11 @@ export default function App() {
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         pendingNotificationsCount={activeReminderCount}
+        overdueCount={rawOverdueCount}
+        canUndoRecalculation={canUndoRecalculation}
         onOpenNotifications={() => setNotificationsOpen(true)}
+        onOpenRecalculate={() => setRecalculateOpen(true)}
+        onUndoRecalculation={handleUndoRecalculation}
         timerRunning={timerRunning}
         timerDisplaySeconds={currentTimerDisplaySeconds}
         activeBreakSuggested={activeBreakSuggested}
@@ -1684,6 +1807,15 @@ export default function App() {
                 >
                   Ver lembretes
                 </button>
+                {overdueCards.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setRecalculateOpen(true)}
+                    className="rounded-md border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/70 dark:text-amber-200 dark:hover:bg-amber-900/70 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Recalcular atrasos
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -1870,6 +2002,7 @@ export default function App() {
           }))
         }
         onRequestBrowserPermission={handleRequestBrowserNotifications}
+        onOpenRecalculate={() => setRecalculateOpen(true)}
       />
 
       <GoogleCalendarPanel
@@ -1988,6 +2121,17 @@ export default function App() {
         }}
       />
 
+      <RecalculateScheduleModal
+        isOpen={recalculateOpen}
+        cards={cards}
+        todayIso={todayIso}
+        isDefaultTemplate={activeSchedule.isDefaultTemplate}
+        canUndoRecalculation={canUndoRecalculation}
+        onClose={() => setRecalculateOpen(false)}
+        onApplyRecalculation={handleApplyRecalculation}
+        onUndoRecalculation={handleUndoRecalculation}
+      />
+
       {!isTimerFullscreen && <OfflineIndicator />}
 
       {/* Toast Notification */}
@@ -1998,9 +2142,22 @@ export default function App() {
           className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border-slate-700 dark:bg-slate-800"
         >
           <span>{toastMessage}</span>
+          {toastWithUndo && canUndoRecalculation && (
+            <button
+              type="button"
+              onClick={handleUndoRecalculation}
+              className="inline-flex items-center gap-1 rounded-md bg-amber-500 px-2.5 py-1 text-[11px] font-semibold text-slate-950 hover:bg-amber-400 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" aria-hidden="true" />
+              <span>Desfazer</span>
+            </button>
+          )}
           <button
             type="button"
-            onClick={() => setToastMessage(null)}
+            onClick={() => {
+              setToastMessage(null);
+              setToastWithUndo(false);
+            }}
             aria-label="Fechar aviso"
             className="text-slate-400 hover:text-white cursor-pointer"
           >
