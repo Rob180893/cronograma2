@@ -230,12 +230,57 @@ jobs:
           npx @capacitor/assets generate --android --iconBackgroundColor '#213664' --iconBackgroundColorDark '#213664' --splashBackgroundColor '#F8FAFC' --splashBackgroundColorDark '#0F172A'
           npx cap sync android
 
+      - name: Cache do Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('package.json', '.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
       - name: Aceitar licenças Android SDK e compilar APK
         working-directory: android
         run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def mirrorUrl = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          def redirectMavenCentral = { repos ->
+              if (repos == null) return
+              repos.all { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def current = repo.url?.toString() ?: ""
+                      if (current.contains("repo.maven.apache.org") || current.contains("repo1.maven.org")) {
+                          repo.setUrl(mirrorUrl)
+                      }
+                  }
+              }
+          }
+
+          gradle.beforeSettings { settings ->
+              redirectMavenCentral(settings.pluginManagement?.repositories)
+              redirectMavenCentral(settings.dependencyResolutionManagement?.repositories)
+          }
+
+          allprojects { proj ->
+              redirectMavenCentral(proj.buildscript.repositories)
+              redirectMavenCentral(proj.repositories)
+          }
+          EOF
+
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           chmod +x gradlew
-          ./gradlew assembleDebug
+          for attempt in 1 2 3; do
+            echo "Tentativa $attempt de compilação do APK..."
+            if ./gradlew assembleDebug --no-daemon --max-workers=2; then
+              exit 0
+            fi
+            echo "Falha na tentativa $attempt; aguardando antes de tentar novamente..."
+            sleep 15
+          done
+          exit 1
 
       - name: Enviar APK como artefato
         uses: actions/upload-artifact@v4
