@@ -66,7 +66,7 @@ export const PWAInstallButton: React.FC = () => {
               <div className="flex-1 overflow-y-auto p-4 space-y-3 text-xs text-slate-600 dark:text-slate-300">
                 <div className="flex items-center gap-3">
                   <img
-                    src="/apple-touch-icon.png"
+                    src={`${import.meta.env.BASE_URL}apple-touch-icon.png`}
                     alt="Ícone do aplicativo"
                     className="h-12 w-12 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
                   />

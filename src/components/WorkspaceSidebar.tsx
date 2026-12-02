@@ -90,7 +90,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           <h2 className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
             Controles e Filtros
           </h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug break-words">
             {scheduleTitle}
           </p>
         </div>

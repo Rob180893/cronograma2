@@ -84,8 +84,9 @@ function mapFirebaseAuthError(err: unknown, contextLabel = 'Google'): Error {
   const rawMsg = err instanceof Error ? err.message : String(err || '');
 
   if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
     return new Error(
-      `Este endereço ainda não está autorizado para login por pop-up do ${contextLabel}.`
+      `O domínio${host ? ` "${host}"` : ''} ainda não está autorizado no Firebase para login com ${contextLabel}. Adicione-o em Firebase Authentication > Settings > Authorized domains.`
     );
   }
   if (code === 'auth/popup-blocked') {

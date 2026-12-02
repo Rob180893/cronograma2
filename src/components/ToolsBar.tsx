@@ -36,8 +36,8 @@ export const ToolsBar: React.FC<ToolsBarProps> = ({
       aria-label="Ferramentas do cronograma"
       className="border-b border-slate-200/80 bg-white/85 backdrop-blur-xs dark:border-slate-800 dark:bg-slate-900/85"
     >
-      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-2 px-2.5 py-2 sm:px-6">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="mx-auto flex max-w-[1680px] flex-wrap items-center justify-between gap-1.5 sm:gap-2 px-3 py-2 sm:px-6">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-400 mr-0.5">
             Ferramentas
           </span>

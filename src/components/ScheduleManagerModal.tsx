@@ -267,8 +267,8 @@ export const ScheduleManagerModal: React.FC<ScheduleManagerModalProps> = ({
                               </button>
                             </div>
                           ) : (
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="truncate font-display text-sm font-semibold text-slate-900 dark:text-white">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <span className="font-display text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
                                 {sched.title}
                               </span>
                               {isActive && (
