@@ -1,20 +1,17 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
-  getAuth,
   signInWithPopup,
   GoogleAuthProvider,
   onAuthStateChanged,
   User,
 } from 'firebase/auth';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { auth } from './firebaseClient';
 
 export const SCOPES = ['https://www.googleapis.com/auth/calendar.events'];
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(app);
+const calendarProvider = new GoogleAuthProvider();
+SCOPES.forEach((scope) => calendarProvider.addScope(scope));
 
-const provider = new GoogleAuthProvider();
-SCOPES.forEach((scope) => provider.addScope(scope));
+const accountProvider = new GoogleAuthProvider();
 
 let isSigningIn = false;
 // Access token is cached strictly in memory (never in localStorage or sessionStorage)
@@ -55,7 +52,7 @@ export const getGoogleAuthEnvironmentStatus = (): GoogleAuthEnvStatus => {
       supported: false,
       code: 'file',
       reason:
-        'O login direto com o Google não funciona ao abrir o arquivo HTML direto do aparelho (file://). Use a exportação .ics abaixo para importar no Google Calendar, ou acesse a versão web.',
+        'O login direto com o Google não funciona ao abrir o arquivo HTML direto do aparelho (file://). Acesse o aplicativo pelo link web para entrar com sua conta.',
     };
   }
 
@@ -72,14 +69,14 @@ export const getGoogleAuthEnvironmentStatus = (): GoogleAuthEnvStatus => {
       supported: false,
       code: 'webview',
       reason:
-        'O Google bloqueia a janela pop-up de login dentro do aplicativo Android (APK). Para enviar suas tarefas agora para o Google Calendar no celular, use o botão "Exportar para Agenda (.ics)" abaixo!',
+        'O Google bloqueia a janela pop-up de login dentro do aplicativo Android (APK). Para usar login e sincronização na nuvem no celular, abra o link web pelo navegador.',
     };
   }
 
   return { supported: true };
 };
 
-function mapFirebaseAuthError(err: unknown): Error {
+function mapFirebaseAuthError(err: unknown, contextLabel = 'Google'): Error {
   const code =
     typeof err === 'object' && err !== null && 'code' in err
       ? String((err as { code?: unknown }).code || '')
@@ -88,29 +85,48 @@ function mapFirebaseAuthError(err: unknown): Error {
 
   if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
     return new Error(
-      'Este endereço não está autorizado para login direto por pop-up do Google. Use a exportação .ics abaixo para adicionar os estudos ao Google Calendar.'
+      `Este endereço ainda não está autorizado para login por pop-up do ${contextLabel}.`
     );
   }
   if (code === 'auth/popup-blocked') {
     return new Error(
-      'O navegador bloqueou a janela de login do Google. Libere os pop-ups deste site ou use a exportação .ics.'
+      `O navegador bloqueou a janela de login do ${contextLabel}. Libere os pop-ups deste site e tente novamente.`
     );
   }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-    return new Error('O login com o Google foi cancelado antes de concluir.');
+    return new Error(`O login com o ${contextLabel} foi cancelado antes de concluir.`);
   }
   if (code === 'auth/network-request-failed') {
-    return new Error('Sem conexão com a internet para conectar ao Google Calendar.');
+    return new Error(`Sem conexão com a internet para entrar com o ${contextLabel}.`);
   }
   if (code === 'auth/operation-not-supported-in-this-environment') {
     return new Error(
-      'Login por pop-up não suportado neste ambiente. Use a exportação .ics abaixo para importar no Google Calendar.'
+      `Login por pop-up não suportado neste ambiente. Acesse pelo navegador web.`
     );
   }
   return err instanceof Error
     ? err
-    : new Error('Não foi possível conectar ao Google Calendar.');
+    : new Error(`Não foi possível entrar com o ${contextLabel}.`);
 }
+
+export const accountSignIn = async (): Promise<User> => {
+  const envStatus = getGoogleAuthEnvironmentStatus();
+  if (!envStatus.supported) {
+    throw new Error(
+      envStatus.reason || 'Login com Google indisponível neste ambiente.'
+    );
+  }
+
+  try {
+    isSigningIn = true;
+    const result = await signInWithPopup(auth, accountProvider);
+    return result.user;
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'Google');
+  } finally {
+    isSigningIn = false;
+  }
+};
 
 export const googleSignIn = async (): Promise<{ user: User; accessToken: string } | null> => {
   const envStatus = getGoogleAuthEnvironmentStatus();
@@ -122,7 +138,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
 
   try {
     isSigningIn = true;
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithPopup(auth, calendarProvider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
       throw new Error('Não foi possível obter o token de acesso do Google Calendar.');
@@ -130,7 +146,7 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (err) {
-    throw mapFirebaseAuthError(err);
+    throw mapFirebaseAuthError(err, 'Google Calendar');
   } finally {
     isSigningIn = false;
   }

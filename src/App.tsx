@@ -43,11 +43,22 @@ import {
   saveTheme,
 } from './services/storageBackup';
 import {
+  accountSignIn,
   getAccessToken,
   googleLogout,
   googleSignIn,
   initGoogleAuth,
 } from './services/googleAuth';
+import {
+  CloudSyncStatus,
+  deleteScheduleFromCloud,
+  formatCloudErrorMessage,
+  hydrateAndMergeCloudData,
+  scheduleContentSignature,
+  subscribeToCloudSync,
+  syncScheduleToCloud,
+  syncUserPreferencesToCloud,
+} from './services/cloudSync';
 import {
   deleteCalendarEvent,
   fetchWeekCalendarEvents,
@@ -65,6 +76,7 @@ import { StudyTimer, TimerMode } from './components/StudyTimer';
 import { TimerSwitchConfirmModal } from './components/TimerSwitchConfirmModal';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { GoogleCalendarPanel } from './components/GoogleCalendarPanel';
+import { CloudAccountModal } from './components/CloudAccountModal';
 import { BackupModal } from './components/BackupModal';
 import { ScheduleManagerModal, ScheduleModalMode } from './components/ScheduleManagerModal';
 import { ImportPdfModal, PdfImportDestination } from './components/ImportPdfModal';
@@ -290,6 +302,7 @@ export default function App() {
   const [timerOpen, setTimerOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [calendarOpen, setCalendarOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [scheduleManagerOpen, setScheduleManagerOpen] = useState(false);
   const [scheduleModalMode, setScheduleModalMode] = useState<ScheduleModalMode>('manage');
@@ -702,13 +715,35 @@ export default function App() {
     }
   };
 
-  // Google Calendar Integration State
+  // Google Account & Firestore Cloud Sync State
   const [gcalUser, setGcalUser] = useState<User | null>(null);
   const [hasGcalToken, setHasGcalToken] = useState(false);
   const [isGcalLoggingIn, setIsGcalLoggingIn] = useState(false);
   const [isGcalSyncing, setIsGcalSyncing] = useState(false);
   const [gcalError, setGcalError] = useState<string | null>(null);
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
+
+  const [isAccountSigningIn, setIsAccountSigningIn] = useState(false);
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('offline');
+  const [cloudLastSyncTime, setCloudLastSyncTime] = useState<string | null>(null);
+  const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
+
+  const cloudHydratedUidRef = useRef<string | null>(null);
+  const knownRemoteIdsRef = useRef<Set<string>>(new Set());
+  const syncedSignaturesRef = useRef<Map<string, string>>(new Map());
+  const lastSyncedPrefsRef = useRef<string>('');
+  const suppressNextPushRef = useRef(false);
+  const cloudSyncTimerRef = useRef<number | null>(null);
+  const latestCloudContextRef = useRef({
+    schedulesState,
+    theme,
+    notifSettings,
+  });
+  latestCloudContextRef.current = {
+    schedulesState,
+    theme,
+    notifSettings,
+  };
 
   const loadWeekCalendar = useCallback(async (monday: string, sunday: string) => {
     const token = getAccessToken();
@@ -739,6 +774,246 @@ export default function App() {
     );
     return () => unsubscribe();
   }, []);
+
+  const unsubscribeRemoteRef = useRef<(() => void) | null>(null);
+
+  const hydrateAndSubscribeUser = useCallback(
+    async (user: User, isCancelled?: () => boolean) => {
+      unsubscribeRemoteRef.current?.();
+      unsubscribeRemoteRef.current = null;
+
+      setCloudSyncStatus('syncing');
+      setCloudSyncError(null);
+      try {
+        const snapshot = latestCloudContextRef.current;
+        const result = await hydrateAndMergeCloudData(
+          user,
+          snapshot.schedulesState.schedules,
+          snapshot.schedulesState.activeScheduleId,
+          snapshot.theme,
+          snapshot.notifSettings
+        );
+        if (isCancelled?.()) return;
+
+        knownRemoteIdsRef.current = result.knownRemoteIds;
+        syncedSignaturesRef.current = result.syncedSignatures;
+        lastSyncedPrefsRef.current = JSON.stringify({
+          activeScheduleId: result.activeScheduleId,
+          theme: result.theme,
+          notifSettings: result.notifSettings,
+        });
+
+        suppressNextPushRef.current = true;
+        setSchedulesState({
+          schedules: result.schedules,
+          activeScheduleId: result.activeScheduleId,
+        });
+        setTheme(result.theme);
+        setNotifSettings(result.notifSettings);
+
+        cloudHydratedUidRef.current = user.uid;
+        setCloudSyncStatus('synced');
+        setCloudLastSyncTime(new Date().toISOString());
+
+        if (result.uploadedLocalCount > 0) {
+          showToast('Cronogramas sincronizados na nuvem com segurança.');
+        }
+
+        unsubscribeRemoteRef.current = subscribeToCloudSync(
+          user,
+          (remoteSchedules) => {
+            if (isCancelled?.() || remoteSchedules.length === 0) return;
+
+            const currentSchedules = latestCloudContextRef.current.schedulesState.schedules;
+            const changed =
+              remoteSchedules.length !== currentSchedules.length ||
+              remoteSchedules.some((rs) => {
+                const sig = scheduleContentSignature(rs);
+                return syncedSignaturesRef.current.get(rs.id) !== sig;
+              });
+
+            if (!changed) return;
+
+            const nextKnown = new Set<string>();
+            const nextSigs = new Map<string, string>();
+            remoteSchedules.forEach((rs) => {
+              nextKnown.add(rs.id);
+              nextSigs.set(rs.id, scheduleContentSignature(rs));
+            });
+            knownRemoteIdsRef.current = nextKnown;
+            syncedSignaturesRef.current = nextSigs;
+
+            suppressNextPushRef.current = true;
+            setSchedulesState((prev) => ({
+              schedules: remoteSchedules,
+              activeScheduleId: remoteSchedules.some((s) => s.id === prev.activeScheduleId)
+                ? prev.activeScheduleId
+                : remoteSchedules[0].id,
+            }));
+            setCloudSyncStatus('synced');
+            setCloudLastSyncTime(new Date().toISOString());
+          },
+          (profile) => {
+            if (isCancelled?.()) return;
+            suppressNextPushRef.current = true;
+            if (profile.theme) {
+              setTheme(profile.theme);
+            }
+            if (profile.notifSettings) {
+              setNotifSettings(profile.notifSettings);
+            }
+            if (profile.activeScheduleId) {
+              const targetId = profile.activeScheduleId;
+              setSchedulesState((prev) =>
+                prev.schedules.some((s) => s.id === targetId) &&
+                prev.activeScheduleId !== targetId
+                  ? { ...prev, activeScheduleId: targetId }
+                  : prev
+              );
+            }
+            setCloudLastSyncTime(new Date().toISOString());
+          },
+          (err) => {
+            if (isCancelled?.()) return;
+            setCloudSyncStatus('error');
+            setCloudSyncError(formatCloudErrorMessage(err));
+          }
+        );
+      } catch (err) {
+        if (isCancelled?.()) return;
+        setCloudSyncStatus('error');
+        setCloudSyncError(formatCloudErrorMessage(err));
+      }
+    },
+    [showToast]
+  );
+
+  // Hydrate & subscribe to Firestore cloud sync when signed in
+  useEffect(() => {
+    if (!gcalUser) {
+      unsubscribeRemoteRef.current?.();
+      unsubscribeRemoteRef.current = null;
+      cloudHydratedUidRef.current = null;
+      knownRemoteIdsRef.current.clear();
+      syncedSignaturesRef.current.clear();
+      lastSyncedPrefsRef.current = '';
+      setCloudSyncStatus('offline');
+      setCloudSyncError(null);
+      return;
+    }
+
+    let cancelled = false;
+    void hydrateAndSubscribeUser(gcalUser, () => cancelled);
+
+    return () => {
+      cancelled = true;
+      unsubscribeRemoteRef.current?.();
+      unsubscribeRemoteRef.current = null;
+    };
+  }, [gcalUser?.uid, hydrateAndSubscribeUser]);
+
+  const pushDirtyCloudChanges = useCallback(async () => {
+    if (!gcalUser) return;
+    if (cloudHydratedUidRef.current !== gcalUser.uid) {
+      await hydrateAndSubscribeUser(gcalUser);
+      return;
+    }
+
+    const { schedulesState: curSchedState, theme: curTheme, notifSettings: curNotif } =
+      latestCloudContextRef.current;
+
+    setCloudSyncStatus('syncing');
+    setCloudSyncError(null);
+    try {
+      const currentIds = new Set<string>();
+      for (const sched of curSchedState.schedules) {
+        currentIds.add(sched.id);
+        const sig = scheduleContentSignature(sched);
+        if (syncedSignaturesRef.current.get(sched.id) !== sig) {
+          const savedSig = await syncScheduleToCloud(gcalUser, sched, knownRemoteIdsRef.current);
+          syncedSignaturesRef.current.set(sched.id, savedSig);
+        }
+      }
+
+      for (const remoteId of Array.from(knownRemoteIdsRef.current)) {
+        if (!currentIds.has(remoteId)) {
+          await deleteScheduleFromCloud(gcalUser, remoteId, knownRemoteIdsRef.current);
+          syncedSignaturesRef.current.delete(remoteId);
+        }
+      }
+
+      const nextPrefsKey = JSON.stringify({
+        activeScheduleId: curSchedState.activeScheduleId,
+        theme: curTheme,
+        notifSettings: curNotif,
+      });
+      if (nextPrefsKey !== lastSyncedPrefsRef.current) {
+        await syncUserPreferencesToCloud(
+          gcalUser,
+          curSchedState.activeScheduleId,
+          curTheme,
+          curNotif
+        );
+        lastSyncedPrefsRef.current = nextPrefsKey;
+      }
+
+      setCloudSyncStatus('synced');
+      setCloudLastSyncTime(new Date().toISOString());
+    } catch (err) {
+      setCloudSyncStatus('error');
+      setCloudSyncError(formatCloudErrorMessage(err));
+    }
+  }, [gcalUser, hydrateAndSubscribeUser]);
+
+  // Debounced auto-sync to Firestore after local edits
+  useEffect(() => {
+    if (!gcalUser || cloudHydratedUidRef.current !== gcalUser.uid) return;
+
+    if (suppressNextPushRef.current) {
+      suppressNextPushRef.current = false;
+      return;
+    }
+
+    if (cloudSyncTimerRef.current) {
+      window.clearTimeout(cloudSyncTimerRef.current);
+    }
+    cloudSyncTimerRef.current = window.setTimeout(() => {
+      void pushDirtyCloudChanges();
+    }, 1200);
+
+    return () => {
+      if (cloudSyncTimerRef.current) {
+        window.clearTimeout(cloudSyncTimerRef.current);
+      }
+    };
+  }, [gcalUser, schedulesState, theme, notifSettings, pushDirtyCloudChanges]);
+
+  const handleAccountSignIn = async () => {
+    setIsAccountSigningIn(true);
+    setCloudSyncError(null);
+    try {
+      const user = await accountSignIn();
+      setGcalUser(user);
+      showToast(`Bem-vindo(a), ${user.displayName?.split(' ')[0] || 'estudante'}!`);
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível entrar com sua conta Google.'
+      );
+    } finally {
+      setIsAccountSigningIn(false);
+    }
+  };
+
+  const handleAccountSignOut = async () => {
+    await googleLogout();
+    setGcalUser(null);
+    setHasGcalToken(false);
+    setCalendarEvents([]);
+    setCloudSyncStatus('offline');
+    setCloudLastSyncTime(null);
+    setCloudSyncError(null);
+    showToast('Você saiu da conta. Seus dados continuam salvos neste aparelho.');
+  };
 
   useEffect(() => {
     if (hasGcalToken && currentWeek) {
@@ -1707,6 +1982,9 @@ export default function App() {
         }}
         isSidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
+        cloudUser={gcalUser}
+        cloudSyncStatus={cloudSyncStatus}
+        onOpenAccount={() => setAccountModalOpen(true)}
       />
 
       <ToolsBar
@@ -2074,6 +2352,20 @@ export default function App() {
         onClose={() => setRecalculateOpen(false)}
         onApplyRecalculation={handleApplyRecalculation}
         onUndoRecalculation={handleUndoRecalculation}
+      />
+
+      <CloudAccountModal
+        isOpen={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        user={gcalUser}
+        syncStatus={cloudSyncStatus}
+        lastSyncTime={cloudLastSyncTime}
+        syncError={cloudSyncError}
+        isSigningIn={isAccountSigningIn}
+        schedulesCount={schedulesState.schedules.length}
+        onSignIn={handleAccountSignIn}
+        onSignOut={handleAccountSignOut}
+        onSyncNow={() => void pushDirtyCloudChanges()}
       />
 
       {!isTimerFullscreen && <OfflineIndicator />}

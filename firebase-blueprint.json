@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account preferences, active schedule pointer, and notification settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified Google account email address.",
+          "maxLength": 254
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the account menu.",
+          "maxLength": 120
+        },
+        "activeScheduleId": {
+          "type": "string",
+          "description": "Currently selected study schedule ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "theme": {
+          "type": "string",
+          "description": "Preferred UI color theme.",
+          "enum": ["light", "dark"]
+        },
+        "notifSettings": {
+          "type": "object",
+          "description": "Notification preferences and per-card snooze map."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "email",
+        "displayName",
+        "activeScheduleId",
+        "theme",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyScheduleDoc": {
+      "title": "StudyScheduleDoc",
+      "description": "A user's study schedule including cards, simulado scores, session logs, and custom disciplines.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique schedule identifier.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the schedule owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Schedule title displayed in the header.",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "anchorDate": {
+          "type": "string",
+          "description": "Optional YYYY-MM-DD anchor date when schedule has no cards.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isDefaultTemplate": {
+          "type": "boolean",
+          "description": "Whether schedule uses the default full template."
+        },
+        "isExampleTemplate": {
+          "type": "boolean",
+          "description": "Whether schedule is the onboarding example guide."
+        },
+        "cards": {
+          "type": "array",
+          "description": "List of StudyCard items belonging to this schedule (max 2000)."
+        },
+        "simulados": {
+          "type": "array",
+          "description": "List of recorded SimuladoScore entries (max 500)."
+        },
+        "sessionLogs": {
+          "type": "array",
+          "description": "List of StudySessionLog entries (max 5000)."
+        },
+        "customDisciplines": {
+          "type": "array",
+          "description": "List of CustomDiscipline definitions (max 200)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the schedule was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the schedule was last modified."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "cards",
+        "simulados",
+        "sessionLogs",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile and preferences, readable and writable only by the authenticated owner."
+    },
+    "/users/{userId}/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/StudyScheduleDoc" },
+      "description": "Private user study schedules stored per document so each schedule syncs independently across devices."
+    }
+  }
+}

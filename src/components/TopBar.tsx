@@ -1,15 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { User } from 'firebase/auth';
 import {
   Check,
   ChevronDown,
+  Cloud,
+  CloudAlert,
   FileUp,
   Layers,
+  LogIn,
   PanelLeftClose,
   PanelLeftOpen,
   Pencil,
   Plus,
+  RefreshCw,
   X,
 } from 'lucide-react';
+import { CloudSyncStatus } from '../services/cloudSync';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export type ActiveView = 'schedule' | 'dashboard';
@@ -28,6 +34,9 @@ interface TopBarProps {
   onOpenNewTask: () => void;
   isSidebarOpen: boolean;
   onToggleSidebar: () => void;
+  cloudUser: User | null;
+  cloudSyncStatus: CloudSyncStatus;
+  onOpenAccount: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -44,6 +53,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenNewTask,
   isSidebarOpen,
   onToggleSidebar,
+  cloudUser,
+  cloudSyncStatus,
+  onOpenAccount,
 }) => {
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(scheduleTitle);
@@ -242,9 +254,54 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
         </nav>
 
-        {/* Zone 3: Install & Primary CTA */}
-        <div className="flex items-center gap-2 shrink-0">
+        {/* Zone 3: Install, Account Login & Primary CTA */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <PWAInstallButton />
+          <button
+            type="button"
+            onClick={onOpenAccount}
+            title={
+              cloudUser
+                ? `Conta conectada (${cloudUser.email || 'Google'})`
+                : 'Entrar com Google para salvar na nuvem'
+            }
+            aria-label={cloudUser ? 'Gerenciar conta e nuvem' : 'Entrar com Google'}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 sm:py-2 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              cloudUser
+                ? cloudSyncStatus === 'error'
+                  ? 'border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-300'
+                  : 'border-emerald-300 bg-emerald-50/80 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
+                : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50/70 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+            }`}
+          >
+            {cloudUser ? (
+              <>
+                {cloudSyncStatus === 'syncing' ? (
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin text-sky-600 dark:text-sky-400 shrink-0" />
+                ) : cloudSyncStatus === 'error' ? (
+                  <CloudAlert className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400 shrink-0" />
+                ) : cloudUser.photoURL ? (
+                  <img
+                    src={cloudUser.photoURL}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    className="h-4 w-4 rounded-full object-cover shrink-0"
+                  />
+                ) : (
+                  <Cloud className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                )}
+                <span className="hidden xl:inline max-w-[96px] truncate">
+                  {cloudUser.displayName?.split(' ')[0] || 'Conta'}
+                </span>
+                <span className="xl:hidden hidden sm:inline">Nuvem</span>
+              </>
+            ) : (
+              <>
+                <LogIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Entrar</span>
+              </>
+            )}
+          </button>
           <button
             type="button"
             onClick={onOpenNewTask}

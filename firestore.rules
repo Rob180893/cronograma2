@@ -1,0 +1,168 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidNotifSettings(ns) {
+      return ns is map
+        && ns.keys().hasAll(['enabled', 'browserNotifications', 'autoCheckIntervalMinutes', 'snoozedDates'])
+        && ns.keys().hasOnly(['enabled', 'browserNotifications', 'autoCheckIntervalMinutes', 'snoozedDates'])
+        && ns.enabled is bool
+        && ns.browserNotifications is bool
+        && ns.autoCheckIntervalMinutes is number
+        && ns.autoCheckIntervalMinutes >= 1
+        && ns.autoCheckIntervalMinutes <= 1440
+        && ns.snoozedDates is map
+        && ns.snoozedDates.size() <= 500;
+    }
+
+    // Pillar 2: Validation Blueprint for UserProfile
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'activeScheduleId', 'theme', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'displayName', 'activeScheduleId', 'theme', 'notifSettings', 'createdAt', 'updatedAt'])
+        && isValidId(data.userId)
+        && data.userId == userId
+        && data.userId == request.auth.uid
+        && data.email is string
+        && data.email.size() <= 254
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && isValidId(data.activeScheduleId)
+        && data.theme is string
+        && (data.theme == 'light' || data.theme == 'dark')
+        && (!('notifSettings' in data) || isValidNotifSettings(data.notifSettings))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Pillar 2: Validation Blueprint for StudyScheduleDoc
+    function isValidStudySchedule(data, userId, scheduleId) {
+      return data.keys().hasAll(['id', 'ownerId', 'title', 'cards', 'simulados', 'sessionLogs', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'title', 'anchorDate', 'isDefaultTemplate', 'isExampleTemplate', 'cards', 'simulados', 'sessionLogs', 'customDisciplines', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.id == scheduleId
+        && isValidId(data.ownerId)
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && (!('anchorDate' in data) || (data.anchorDate is string && data.anchorDate.size() == 10 && data.anchorDate.matches('^\\d{4}-\\d{2}-\\d{2}$')))
+        && (!('isDefaultTemplate' in data) || data.isDefaultTemplate is bool)
+        && (!('isExampleTemplate' in data) || data.isExampleTemplate is bool)
+        && data.cards is list
+        && data.cards.size() <= 2000
+        && (data.cards.size() == 0 || data.cards[0] is map)
+        && data.simulados is list
+        && data.simulados.size() <= 500
+        && (data.simulados.size() == 0 || data.simulados[0] is map)
+        && data.sessionLogs is list
+        && data.sessionLogs.size() <= 5000
+        && (data.sessionLogs.size() == 0 || data.sessionLogs[0] is map)
+        && (!('customDisciplines' in data) || (data.customDisciplines is list && data.customDisciplines.size() <= 200 && (data.customDisciplines.size() == 0 || data.customDisciplines[0] is map)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isUserPreferencesUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'activeScheduleId', 'theme', 'notifSettings', 'updatedAt']);
+    }
+
+    function isScheduleMetadataUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'anchorDate', 'isDefaultTemplate', 'isExampleTemplate', 'customDisciplines', 'updatedAt']);
+    }
+
+    function isScheduleFullSyncUpdate() {
+      return incoming().diff(existing()).affectedKeys().hasOnly(['title', 'anchorDate', 'isDefaultTemplate', 'isExampleTemplate', 'cards', 'simulados', 'sessionLogs', 'customDisciplines', 'updatedAt']);
+    }
+
+    // Users collection: strict PII isolation (owner get/create/update only, no list)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isUserPreferencesUpdate();
+
+      allow delete: if false;
+
+      // User's study schedules subcollection (Master Gate checks parent /users/{userId})
+      match /schedules/{scheduleId} {
+        allow get: if isValidId(userId)
+          && isValidId(scheduleId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+
+        // Pillar 8: Secure list query without get()/exists(), checking resource.data.ownerId
+        allow list: if isOwner(userId)
+          && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(scheduleId)
+          && isOwner(userId)
+          && isValidStudySchedule(incoming(), userId, scheduleId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+
+        allow update: if isValidId(userId)
+          && isValidId(scheduleId)
+          && isOwner(userId)
+          && isValidStudySchedule(incoming(), userId, scheduleId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid
+          && (isScheduleMetadataUpdate() || isScheduleFullSyncUpdate());
+
+        allow delete: if isValidId(userId)
+          && isValidId(scheduleId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.userId == request.auth.uid;
+      }
+    }
+  }
+}
