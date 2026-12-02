@@ -3,21 +3,16 @@ import {
   Bell,
   BookOpen,
   BookPlus,
-  CalendarSync,
   ChevronLeft,
   ChevronRight,
   Coffee,
   Copy,
-  Moon,
   PanelLeftClose,
-  RotateCcw,
   Search,
-  Sun,
-  Timer,
   X,
 } from 'lucide-react';
 import { SUBJECT_META } from '../types/schedule';
-import { formatDuration, WeekInfo } from '../utils/dateUtils';
+import { WeekInfo } from '../utils/dateUtils';
 
 export type KindFilter = 'all' | 'novo' | 'revisoes' | 'pratica_prova' | 'pending';
 
@@ -38,22 +33,14 @@ interface WorkspaceSidebarProps {
   onOpenDisciplineModal: () => void;
   kindFilter: KindFilter;
   onKindFilterChange: (k: KindFilter) => void;
-  theme: 'light' | 'dark';
-  onToggleTheme: () => void;
-  pendingNotificationsCount: number;
   overdueCount: number;
   todayPendingCount: number;
-  canUndoRecalculation?: boolean;
   onOpenNotifications: () => void;
   onOpenRecalculate: () => void;
-  onUndoRecalculation?: () => void;
-  timerRunning: boolean;
-  timerDisplaySeconds: number;
   activeBreakSuggested?: boolean;
   isBreakActive?: boolean;
   onStartActiveBreak?: () => void;
   onDismissBreakSuggestion?: () => void;
-  onOpenTimer: () => void;
   showWeekControls: boolean;
   showReminderNotice: boolean;
   onDismissReminderNotice: () => void;
@@ -78,22 +65,14 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
   onOpenDisciplineModal,
   kindFilter,
   onKindFilterChange,
-  theme,
-  onToggleTheme,
-  pendingNotificationsCount,
   overdueCount,
   todayPendingCount,
-  canUndoRecalculation = false,
   onOpenNotifications,
   onOpenRecalculate,
-  onUndoRecalculation,
-  timerRunning,
-  timerDisplaySeconds,
   activeBreakSuggested = false,
   isBreakActive = false,
   onStartActiveBreak,
   onDismissBreakSuggestion,
-  onOpenTimer,
   showWeekControls,
   showReminderNotice,
   onDismissReminderNotice,
@@ -231,127 +210,7 @@ export const WorkspaceSidebar: React.FC<WorkspaceSidebarProps> = ({
           </div>
         )}
 
-        {/* Section 2: Utility Tools */}
-        <div className="border-t border-slate-200/80 pt-4 space-y-2 dark:border-slate-800">
-          <span className="block text-xs font-semibold text-slate-800 dark:text-slate-200">
-            Ferramentas
-          </span>
-
-          <button
-            type="button"
-            onClick={onOpenTimer}
-            title={
-              activeBreakSuggested
-                ? '50 minutos contínuos: faça um alongamento de 5 minutos!'
-                : 'Abrir cronômetro de estudos'
-            }
-            className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-              activeBreakSuggested
-                ? 'border-amber-500 bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:from-amber-600 hover:to-orange-600'
-                : timerRunning
-                  ? 'border-emerald-600 bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:from-emerald-600 hover:to-teal-600'
-                  : 'border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-700/70 dark:bg-emerald-950/40 dark:text-emerald-300 dark:hover:bg-emerald-950/70'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Timer
-                className={`h-4 w-4 shrink-0 ${
-                  timerRunning || activeBreakSuggested
-                    ? 'text-white'
-                    : 'text-emerald-600 dark:text-emerald-400'
-                }`}
-                aria-hidden="true"
-              />
-              <span className={timerRunning ? 'font-mono-tabular' : ''}>
-                {timerRunning ? formatDuration(timerDisplaySeconds) : 'Cronômetro'}
-              </span>
-            </span>
-            {activeBreakSuggested && (
-              <span className="text-[11px] font-bold">Pausa 5m</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenNotifications}
-            aria-label={`Lembretes (${pendingNotificationsCount} pendentes)`}
-            className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
-              pendingNotificationsCount > 0
-                ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-600/60 dark:bg-amber-950/45 dark:text-amber-200 dark:hover:bg-amber-950/75'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <Bell
-                className={`h-4 w-4 shrink-0 ${
-                  pendingNotificationsCount > 0
-                    ? 'text-amber-500 dark:text-amber-400'
-                    : ''
-                }`}
-                aria-hidden="true"
-              />
-              <span>Lembretes</span>
-            </span>
-            {pendingNotificationsCount > 0 && (
-              <span className="font-mono-tabular text-xs font-semibold text-amber-700 dark:text-amber-300">
-                {pendingNotificationsCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenRecalculate}
-            title="Recalcular cards atrasados seguindo as regras do cronograma"
-            className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-              overdueCount > 0
-                ? 'border-sky-300 bg-sky-50 text-sky-800 hover:bg-sky-100 dark:border-sky-700/70 dark:bg-sky-950/45 dark:text-sky-300 dark:hover:bg-sky-950/75'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
-            }`}
-          >
-            <span className="inline-flex items-center gap-2">
-              <CalendarSync
-                className={`h-4 w-4 shrink-0 ${
-                  overdueCount > 0 ? 'text-sky-600 dark:text-sky-400' : 'text-slate-500'
-                }`}
-                aria-hidden="true"
-              />
-              <span>Recalcular atrasos</span>
-            </span>
-            {overdueCount > 0 && (
-              <span className="font-mono-tabular text-xs font-semibold">{overdueCount}</span>
-            )}
-          </button>
-
-          {canUndoRecalculation && onUndoRecalculation && (
-            <button
-              type="button"
-              onClick={onUndoRecalculation}
-              title="Voltar o cronograma para antes do último recálculo"
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/45 dark:text-amber-300 dark:hover:bg-amber-950/75 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>Desfazer recálculo</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
-          >
-            <span className="inline-flex items-center gap-2">
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4 text-amber-400" aria-hidden="true" />
-              ) : (
-                <Moon className="h-4 w-4 text-slate-500" aria-hidden="true" />
-              )}
-              <span>{theme === 'dark' ? 'Modo claro' : 'Modo escuro'}</span>
-            </span>
-          </button>
-        </div>
-
-        {/* Section 3: Search & Filters */}
+        {/* Section 2: Search & Filters */}
         {showWeekControls && (
           <div className="border-t border-slate-200/80 pt-4 space-y-3 dark:border-slate-800">
             <div className="flex items-center justify-between">

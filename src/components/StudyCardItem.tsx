@@ -353,8 +353,16 @@ export const StudyCardItem: React.FC<StudyCardItemProps> = ({
           <button
             type="button"
             onClick={() => onStartTimer(card)}
-            title="Iniciar cronômetro neste cartão"
-            aria-label="Iniciar cronômetro neste cartão"
+            title={
+              isActiveTimerCard
+                ? 'Continuar cronômetro deste cartão'
+                : 'Iniciar cronômetro neste cartão'
+            }
+            aria-label={
+              isActiveTimerCard
+                ? 'Continuar cronômetro deste cartão'
+                : 'Iniciar cronômetro neste cartão'
+            }
             className="flex h-7 w-7 items-center justify-center rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-950/70 dark:hover:text-emerald-300 cursor-pointer"
           >
             <Play className="h-3.5 w-3.5 fill-current" />

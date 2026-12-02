@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Minimize2, Pause, Play, RotateCcw, Save, Sparkles, X } from 'lucide-react';
+import { Coffee, Minimize2, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import { StudyCard } from '../types/schedule';
 import { formatDuration } from '../utils/dateUtils';
 
@@ -22,7 +22,6 @@ interface StudyTimerProps {
   onSelectCard: (cardId: string | null) => void;
   onToggleRun: () => void;
   onReset: () => void;
-  onSaveSession: () => void;
   activeBreakEnabled: boolean;
   onToggleActiveBreakEnabled: (enabled: boolean) => void;
   continuousStudySeconds: number;
@@ -79,7 +78,6 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
   onSelectCard,
   onToggleRun,
   onReset,
-  onSaveSession,
   activeBreakEnabled,
   onToggleActiveBreakEnabled,
   continuousStudySeconds,
@@ -298,20 +296,6 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
             <Pause className="h-3.5 w-3.5" />
             <span>Pausar</span>
           </button>
-
-          {elapsedSeconds >= 5 && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onSaveSession();
-              }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3.5 py-2 text-xs font-medium text-white/80 hover:border-white/30 hover:text-white cursor-pointer"
-            >
-              <Save className="h-3.5 w-3.5" />
-              <span>Salvar tempo</span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -617,22 +601,12 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
 
             <button
               type="button"
-              onClick={onSaveSession}
-              disabled={elapsedSeconds < 5}
-              title="Registrar tempo estudado no histórico e no cartão"
-              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed"
-            >
-              <Save className="h-4 w-4" />
-              <span>Salvar</span>
-            </button>
-
-            <button
-              type="button"
               onClick={onReset}
               aria-label="Zerar cronômetro"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+              className="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
             >
               <RotateCcw className="h-4 w-4" />
+              <span>Zerar</span>
             </button>
           </div>
         </div>

@@ -54,6 +54,7 @@ import {
   upsertStudyCardToCalendar,
 } from './services/googleCalendar';
 import { ActiveView, TopBar } from './components/TopBar';
+import { ToolsBar } from './components/ToolsBar';
 import { KindFilter, WorkspaceSidebar } from './components/WorkspaceSidebar';
 import { WeeklyTable } from './components/WeeklyTable';
 import { TaskModal, AutoRevisionSpec } from './components/TaskModal';
@@ -61,6 +62,7 @@ import { CompleteTaskModal } from './components/CompleteTaskModal';
 import { RecurringRevisionModal } from './components/RecurringRevisionModal';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { StudyTimer, TimerMode } from './components/StudyTimer';
+import { TimerSwitchConfirmModal } from './components/TimerSwitchConfirmModal';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { GoogleCalendarPanel } from './components/GoogleCalendarPanel';
 import { BackupModal } from './components/BackupModal';
@@ -431,12 +433,13 @@ export default function App() {
   }, [cards, simulados, sessionLogs, customDisciplines, runAutoBackup]);
 
   // Study Timer State
-  const [timerMode, setTimerMode] = useState<TimerMode>('pomodoro');
+  const [timerMode, setTimerMode] = useState<TimerMode>('stopwatch');
   const [pomodoroMinutes, setPomodoroMinutes] = useState(25);
   const [countdownSeconds, setCountdownSeconds] = useState(30 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [linkedTimerCardId, setLinkedTimerCardId] = useState<string | null>(null);
+  const [pendingTimerSwitchCard, setPendingTimerSwitchCard] = useState<StudyCard | null>(null);
   const [activeBreakEnabled, setActiveBreakEnabled] = useState(true);
   const [continuousStudySeconds, setContinuousStudySeconds] = useState(0);
   const [activeBreakSuggested, setActiveBreakSuggested] = useState(false);
@@ -490,7 +493,7 @@ export default function App() {
     ) {
       setTimerRunning(false);
       playTimerChime();
-      showToast('Tempo do cronômetro concluído! Salve sua sessão.');
+      showToast('Tempo do cronômetro concluído!');
     }
   }, [timerRunning, timerMode, targetSeconds, elapsedSeconds, showToast]);
 
@@ -561,7 +564,7 @@ export default function App() {
     setActiveBreakSuggested(false);
     if (resumeStudy) {
       if (timerMode !== 'stopwatch' && targetSeconds > 0 && elapsedSeconds >= targetSeconds) {
-        showToast('Ciclo atual já concluído. Salve sua sessão ou zere para iniciar outro.');
+        showToast('Ciclo atual já concluído. Zere para iniciar outro.');
       } else {
         setTimerRunning(true);
       }
@@ -584,38 +587,38 @@ export default function App() {
     };
   }, []);
 
-  const handleSaveTimerSession = () => {
-    if (elapsedSeconds < 5) return;
-    const log: StudySessionLog = {
-      id: `log-${Date.now()}`,
-      date: todayIso,
-      cardId: linkedTimerCard?.id,
-      subject: linkedTimerCard?.subject || 'personalizada',
-      title: linkedTimerCard ? (linkedTimerCard.title || linkedTimerCard.kindLabel) : 'Sessão livre de estudos',
-      durationSeconds: elapsedSeconds,
-      mode: timerMode,
-      timestamp: new Date().toISOString(),
-    };
-    setSessionLogs((prev) => [log, ...prev]);
+  const hasTimerInProgress = timerRunning || elapsedSeconds > 0 || isBreakActive;
 
-    if (linkedTimerCard) {
-      setCards((prev) =>
-        prev.map((c) =>
-          c.id === linkedTimerCard.id
-            ? { ...c, trackedSeconds: (c.trackedSeconds || 0) + elapsedSeconds }
-            : c
-        )
-      );
-    }
-
-    setTimerRunning(false);
+  const startFreshCardTimer = (card: StudyCard) => {
+    setLinkedTimerCardId(card.id);
+    setTimerMode('stopwatch');
     setElapsedSeconds(0);
     setContinuousStudySeconds(0);
     setActiveBreakSuggested(false);
     setIsBreakActive(false);
     setBreakRunning(false);
     setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
-    showToast('Tempo registrado no seu painel de desempenho.');
+    setTimerRunning(true);
+    setTimerOpen(true);
+    enterImmersiveMode();
+  };
+
+  const handleStartCardTimer = (card: StudyCard) => {
+    if (hasTimerInProgress && linkedTimerCardId === card.id) {
+      if (!isBreakActive) {
+        setTimerRunning(true);
+      }
+      setTimerOpen(true);
+      enterImmersiveMode();
+      return;
+    }
+
+    if (hasTimerInProgress && linkedTimerCardId !== card.id) {
+      setPendingTimerSwitchCard(card);
+      return;
+    }
+
+    startFreshCardTimer(card);
   };
 
   // Automatic Deadline Notifications
@@ -1706,7 +1709,22 @@ export default function App() {
         onToggleSidebar={() => setSidebarOpen((open) => !open)}
       />
 
-      <div className="mx-auto flex max-w-[1680px] min-h-[calc(100vh-64px)]">
+      <ToolsBar
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        pendingNotificationsCount={activeReminderCount}
+        overdueCount={rawOverdueCount}
+        canUndoRecalculation={canUndoRecalculation}
+        onOpenNotifications={() => setNotificationsOpen(true)}
+        onOpenRecalculate={() => setRecalculateOpen(true)}
+        onUndoRecalculation={handleUndoRecalculation}
+        timerRunning={timerRunning}
+        timerDisplaySeconds={currentTimerDisplaySeconds}
+        activeBreakSuggested={activeBreakSuggested}
+        onOpenTimer={() => setTimerOpen(true)}
+      />
+
+      <div className="mx-auto flex max-w-[1680px] min-h-[calc(100vh-112px)]">
         <WorkspaceSidebar
           isOpen={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
@@ -1724,22 +1742,14 @@ export default function App() {
           onOpenDisciplineModal={() => setDisciplineModalOpen(true)}
           kindFilter={kindFilter}
           onKindFilterChange={setKindFilter}
-          theme={theme}
-          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
-          pendingNotificationsCount={activeReminderCount}
           overdueCount={rawOverdueCount}
           todayPendingCount={todayPendingCards.length}
-          canUndoRecalculation={canUndoRecalculation}
           onOpenNotifications={() => setNotificationsOpen(true)}
           onOpenRecalculate={() => setRecalculateOpen(true)}
-          onUndoRecalculation={handleUndoRecalculation}
-          timerRunning={timerRunning}
-          timerDisplaySeconds={currentTimerDisplaySeconds}
           activeBreakSuggested={activeBreakSuggested}
           isBreakActive={isBreakActive}
           onStartActiveBreak={handleStartActiveBreak}
           onDismissBreakSuggestion={handleDismissBreakSuggestion}
-          onOpenTimer={() => setTimerOpen(true)}
           showWeekControls={activeView === 'schedule'}
           showReminderNotice={
             notifSettings.enabled && activeReminderCount > 0 && !bannerReminderDismissed
@@ -1762,7 +1772,7 @@ export default function App() {
               cards={filteredCards}
               customDisciplines={customDisciplines}
               calendarEvents={calendarEvents}
-              activeTimerCardId={timerRunning ? linkedTimerCardId : null}
+              activeTimerCardId={hasTimerInProgress ? linkedTimerCardId : null}
               weekLabel={currentWeek.label}
               canPrevWeek={selectedWeekIndex > 0}
               canNextWeek={selectedWeekIndex < weeks.length - 1}
@@ -1788,19 +1798,7 @@ export default function App() {
                 setTaskModalOpen(true);
               }}
               onDeleteCard={handleDeleteCard}
-              onStartTimer={(card) => {
-                setLinkedTimerCardId(card.id);
-                if (card.kind === 'prova') {
-                  setTimerMode('countdown');
-                  setCountdownSeconds(240 * 60);
-                } else {
-                  setTimerMode('pomodoro');
-                }
-                setElapsedSeconds(0);
-                setTimerRunning(true);
-                setTimerOpen(true);
-                enterImmersiveMode();
-              }}
+              onStartTimer={handleStartCardTimer}
             />
           ) : (
             <AnalyticsDashboard
@@ -1897,7 +1895,6 @@ export default function App() {
           setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
           exitImmersiveMode();
         }}
-        onSaveSession={handleSaveTimerSession}
         activeBreakEnabled={activeBreakEnabled}
         onToggleActiveBreakEnabled={(enabled) => {
           setActiveBreakEnabled(enabled);
@@ -1915,6 +1912,21 @@ export default function App() {
         onToggleBreakRun={() => setBreakRunning((r) => !r)}
         onFinishBreak={handleFinishActiveBreak}
         onDismissBreakSuggestion={handleDismissBreakSuggestion}
+      />
+
+      <TimerSwitchConfirmModal
+        isOpen={pendingTimerSwitchCard !== null}
+        currentCard={linkedTimerCard}
+        nextCard={pendingTimerSwitchCard}
+        elapsedSeconds={elapsedSeconds}
+        timerRunning={timerRunning}
+        onCancel={() => setPendingTimerSwitchCard(null)}
+        onConfirmSwitch={() => {
+          if (pendingTimerSwitchCard) {
+            startFreshCardTimer(pendingTimerSwitchCard);
+          }
+          setPendingTimerSwitchCard(null);
+        }}
       />
 
       <NotificationsPanel
