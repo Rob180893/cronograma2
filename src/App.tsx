@@ -44,10 +44,16 @@ import {
 } from './services/storageBackup';
 import {
   accountSignIn,
+  emailSignIn,
+  emailSignUp,
   getAccessToken,
   googleLogout,
   googleSignIn,
   initGoogleAuth,
+  linkPasswordToCurrentAccount,
+  refreshCurrentUser,
+  resendAccountVerification,
+  sendAccountPasswordReset,
 } from './services/googleAuth';
 import {
   CloudSyncStatus,
@@ -724,6 +730,7 @@ export default function App() {
   const [calendarEvents, setCalendarEvents] = useState<CalendarEventItem[]>([]);
 
   const [isAccountSigningIn, setIsAccountSigningIn] = useState(false);
+  const [authRevision, setAuthRevision] = useState(0);
   const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('offline');
   const [cloudLastSyncTime, setCloudLastSyncTime] = useState<string | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
@@ -888,9 +895,9 @@ export default function App() {
     [showToast]
   );
 
-  // Hydrate & subscribe to Firestore cloud sync when signed in
+  // Hydrate & subscribe to Firestore cloud sync when signed in and verified
   useEffect(() => {
-    if (!gcalUser) {
+    if (!gcalUser || !gcalUser.emailVerified) {
       unsubscribeRemoteRef.current?.();
       unsubscribeRemoteRef.current = null;
       cloudHydratedUidRef.current = null;
@@ -898,7 +905,9 @@ export default function App() {
       syncedSignaturesRef.current.clear();
       lastSyncedPrefsRef.current = '';
       setCloudSyncStatus('offline');
-      setCloudSyncError(null);
+      if (!gcalUser) {
+        setCloudSyncError(null);
+      }
       return;
     }
 
@@ -910,10 +919,10 @@ export default function App() {
       unsubscribeRemoteRef.current?.();
       unsubscribeRemoteRef.current = null;
     };
-  }, [gcalUser?.uid, hydrateAndSubscribeUser]);
+  }, [gcalUser?.uid, gcalUser?.emailVerified, authRevision, hydrateAndSubscribeUser]);
 
   const pushDirtyCloudChanges = useCallback(async () => {
-    if (!gcalUser) return;
+    if (!gcalUser || !gcalUser.emailVerified) return;
     if (cloudHydratedUidRef.current !== gcalUser.uid) {
       await hydrateAndSubscribeUser(gcalUser);
       return;
@@ -967,7 +976,7 @@ export default function App() {
 
   // Debounced auto-sync to Firestore after local edits
   useEffect(() => {
-    if (!gcalUser || cloudHydratedUidRef.current !== gcalUser.uid) return;
+    if (!gcalUser || !gcalUser.emailVerified || cloudHydratedUidRef.current !== gcalUser.uid) return;
 
     if (suppressNextPushRef.current) {
       suppressNextPushRef.current = false;
@@ -986,7 +995,7 @@ export default function App() {
         window.clearTimeout(cloudSyncTimerRef.current);
       }
     };
-  }, [gcalUser, schedulesState, theme, notifSettings, pushDirtyCloudChanges]);
+  }, [gcalUser, authRevision, schedulesState, theme, notifSettings, pushDirtyCloudChanges]);
 
   const handleAccountSignIn = async () => {
     setIsAccountSigningIn(true);
@@ -994,6 +1003,7 @@ export default function App() {
     try {
       const user = await accountSignIn();
       setGcalUser(user);
+      setAuthRevision((v) => v + 1);
       showToast(`Bem-vindo(a), ${user.displayName?.split(' ')[0] || 'estudante'}!`);
     } catch (err) {
       setCloudSyncError(
@@ -1001,6 +1011,103 @@ export default function App() {
       );
     } finally {
       setIsAccountSigningIn(false);
+    }
+  };
+
+  const handleEmailSignIn = async (email: string, password: string) => {
+    setIsAccountSigningIn(true);
+    setCloudSyncError(null);
+    try {
+      const user = await emailSignIn(email, password);
+      setGcalUser(user);
+      setAuthRevision((v) => v + 1);
+      if (user.emailVerified) {
+        showToast(`Bem-vindo(a), ${user.displayName?.split(' ')[0] || 'estudante'}!`);
+      } else {
+        showToast('Confirme seu e-mail para liberar a sincronização na nuvem.');
+      }
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível entrar com e-mail e senha.'
+      );
+    } finally {
+      setIsAccountSigningIn(false);
+    }
+  };
+
+  const handleEmailSignUp = async (email: string, password: string, displayName: string) => {
+    setIsAccountSigningIn(true);
+    setCloudSyncError(null);
+    try {
+      const user = await emailSignUp(email, password, displayName);
+      setGcalUser(user);
+      setAuthRevision((v) => v + 1);
+      showToast('Conta criada! Confirme o link enviado ao seu e-mail.');
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível criar a conta.'
+      );
+    } finally {
+      setIsAccountSigningIn(false);
+    }
+  };
+
+  const handlePasswordReset = async (email: string) => {
+    setCloudSyncError(null);
+    try {
+      await sendAccountPasswordReset(email);
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível enviar o e-mail de senha.'
+      );
+      throw err;
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setCloudSyncError(null);
+    try {
+      await resendAccountVerification();
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível reenviar a confirmação.'
+      );
+      throw err;
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setCloudSyncError(null);
+    try {
+      const refreshed = await refreshCurrentUser();
+      setGcalUser(refreshed);
+      setAuthRevision((v) => v + 1);
+      if (refreshed?.emailVerified) {
+        showToast('E-mail confirmado! Sincronizando seus cronogramas...');
+      } else {
+        setCloudSyncError(
+          'Ainda não identificamos a confirmação. Clique no link enviado para o seu e-mail e tente novamente.'
+        );
+      }
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível verificar o e-mail agora.'
+      );
+    }
+  };
+
+  const handleLinkPassword = async (password: string) => {
+    setCloudSyncError(null);
+    try {
+      const updated = await linkPasswordToCurrentAccount(password);
+      setGcalUser(updated);
+      setAuthRevision((v) => v + 1);
+      showToast('Senha salva na conta! Agora você pode entrar pelo APK ou HTML.');
+    } catch (err) {
+      setCloudSyncError(
+        err instanceof Error ? err.message : 'Não foi possível vincular a senha.'
+      );
+      throw err;
     }
   };
 
@@ -1012,6 +1119,7 @@ export default function App() {
     setCloudSyncStatus('offline');
     setCloudLastSyncTime(null);
     setCloudSyncError(null);
+    setAuthRevision((v) => v + 1);
     showToast('Você saiu da conta. Seus dados continuam salvos neste aparelho.');
   };
 
@@ -2355,6 +2463,7 @@ export default function App() {
       />
 
       <CloudAccountModal
+        key={authRevision}
         isOpen={accountModalOpen}
         onClose={() => setAccountModalOpen(false)}
         user={gcalUser}
@@ -2364,6 +2473,12 @@ export default function App() {
         isSigningIn={isAccountSigningIn}
         schedulesCount={schedulesState.schedules.length}
         onSignIn={handleAccountSignIn}
+        onEmailSignIn={handleEmailSignIn}
+        onEmailSignUp={handleEmailSignUp}
+        onPasswordReset={handlePasswordReset}
+        onResendVerification={handleResendVerification}
+        onRefreshVerification={handleRefreshVerification}
+        onLinkPassword={handleLinkPassword}
         onSignOut={handleAccountSignOut}
         onSyncNow={() => void pushDirtyCloudChanges()}
       />

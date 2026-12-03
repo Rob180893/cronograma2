@@ -1,7 +1,14 @@
 import {
-  signInWithPopup,
+  createUserWithEmailAndPassword,
+  EmailAuthProvider,
   GoogleAuthProvider,
+  linkWithCredential,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  updateProfile,
   User,
 } from 'firebase/auth';
 import { auth } from './firebaseClient';
@@ -52,7 +59,7 @@ export const getGoogleAuthEnvironmentStatus = (): GoogleAuthEnvStatus => {
       supported: false,
       code: 'file',
       reason:
-        'O login direto com o Google não funciona ao abrir o arquivo HTML direto do aparelho (file://). Acesse o aplicativo pelo link web para entrar com sua conta.',
+        'O login direto com janela do Google não funciona em arquivo HTML local (file://). Use seu e-mail e senha abaixo para sincronizar.',
     };
   }
 
@@ -69,7 +76,7 @@ export const getGoogleAuthEnvironmentStatus = (): GoogleAuthEnvStatus => {
       supported: false,
       code: 'webview',
       reason:
-        'O Google bloqueia a janela pop-up de login dentro do aplicativo Android (APK). Para usar login e sincronização na nuvem no celular, abra o link web pelo navegador.',
+        'No aplicativo Android (APK), o Google bloqueia a janela pop-up automática. Entre abaixo usando seu e-mail e senha.',
     };
   }
 
@@ -98,17 +105,61 @@ function mapFirebaseAuthError(err: unknown, contextLabel = 'Google'): Error {
     return new Error(`O login com o ${contextLabel} foi cancelado antes de concluir.`);
   }
   if (code === 'auth/network-request-failed') {
-    return new Error(`Sem conexão com a internet para entrar com o ${contextLabel}.`);
+    return new Error(`Sem conexão com a internet para conectar sua conta.`);
   }
   if (code === 'auth/operation-not-supported-in-this-environment') {
     return new Error(
-      `Login por pop-up não suportado neste ambiente. Acesse pelo navegador web.`
+      `Login por pop-up não suportado neste ambiente. Use e-mail e senha.`
     );
+  }
+  if (
+    code === 'auth/operation-not-allowed' ||
+    rawMsg.includes('PASSWORD_LOGIN_DISABLED') ||
+    rawMsg.includes('OPERATION_NOT_ALLOWED')
+  ) {
+    return new Error(
+      'O login por e-mail e senha ainda não foi ativado no Firebase Console do projeto "quadro" (Authentication → Método de login → E-mail/senha).'
+    );
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return new Error('E-mail ou senha incorretos.');
+  }
+  if (code === 'auth/invalid-email') {
+    return new Error('Digite um endereço de e-mail válido.');
+  }
+  if (code === 'auth/email-already-in-use') {
+    return new Error(
+      'Este e-mail já tem uma conta. Use "Entrar" com sua senha ou clique em "Esqueci ou criar senha".'
+    );
+  }
+  if (code === 'auth/weak-password') {
+    return new Error('A senha precisa ter pelo menos 6 caracteres.');
+  }
+  if (code === 'auth/too-many-requests') {
+    return new Error(
+      'Muitas tentativas seguidas. Aguarde alguns instantes antes de tentar novamente.'
+    );
+  }
+  if (code === 'auth/requires-recent-login') {
+    return new Error(
+      'Por segurança, clique em "Sair" e entre novamente com o Google antes de definir uma senha.'
+    );
+  }
+  if (code === 'auth/provider-already-linked') {
+    return new Error('Sua conta já possui uma senha configurada.');
   }
   return err instanceof Error
     ? err
     : new Error(`Não foi possível entrar com o ${contextLabel}.`);
 }
+
+export const hasPasswordProvider = (user: User | null): boolean => {
+  return Boolean(user?.providerData?.some((p) => p.providerId === 'password'));
+};
 
 export const accountSignIn = async (): Promise<User> => {
   const envStatus = getGoogleAuthEnvironmentStatus();
@@ -126,6 +177,100 @@ export const accountSignIn = async (): Promise<User> => {
     throw mapFirebaseAuthError(err, 'Google');
   } finally {
     isSigningIn = false;
+  }
+};
+
+export const emailSignIn = async (email: string, password: string): Promise<User> => {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    throw new Error('Preencha seu e-mail e sua senha.');
+  }
+  try {
+    isSigningIn = true;
+    const result = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    return result.user;
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'E-mail');
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+export const emailSignUp = async (
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<User> => {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    throw new Error('Preencha seu e-mail e crie uma senha com pelo menos 6 caracteres.');
+  }
+  try {
+    isSigningIn = true;
+    const result = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+    const cleanName = displayName?.trim().slice(0, 120);
+    if (cleanName) {
+      await updateProfile(result.user, { displayName: cleanName });
+    }
+    if (!result.user.emailVerified) {
+      await sendEmailVerification(result.user);
+    }
+    return result.user;
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'E-mail');
+  } finally {
+    isSigningIn = false;
+  }
+};
+
+export const resendAccountVerification = async (): Promise<void> => {
+  if (!auth.currentUser) {
+    throw new Error('Nenhuma conta conectada no momento.');
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'Verificação');
+  }
+};
+
+export const refreshCurrentUser = async (): Promise<User | null> => {
+  if (!auth.currentUser) return null;
+  try {
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    return auth.currentUser;
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'Conta');
+  }
+};
+
+export const sendAccountPasswordReset = async (email: string): Promise<void> => {
+  const cleanEmail = email.trim();
+  if (!cleanEmail) {
+    throw new Error('Digite seu e-mail no campo acima antes de solicitar o link de senha.');
+  }
+  try {
+    await sendPasswordResetEmail(auth, cleanEmail);
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'E-mail');
+  }
+};
+
+export const linkPasswordToCurrentAccount = async (password: string): Promise<User> => {
+  const current = auth.currentUser;
+  if (!current || !current.email) {
+    throw new Error('Entre com sua conta Google primeiro para vincular uma senha.');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('A senha precisa ter pelo menos 6 caracteres.');
+  }
+  try {
+    const credential = EmailAuthProvider.credential(current.email, password);
+    const result = await linkWithCredential(current, credential);
+    return result.user;
+  } catch (err) {
+    throw mapFirebaseAuthError(err, 'Senha');
   }
 };
 
