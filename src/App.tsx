@@ -480,20 +480,132 @@ export default function App() {
     [cards, linkedTimerCardId]
   );
 
+  const [committedElapsed, setCommittedElapsed] = useState(0);
+  const committedElapsedRef = useRef(0);
+  const activeTimerLogIdRef = useRef<string | null>(null);
+
+  const commitTimerElapsed = useCallback(
+    (overrideElapsed?: number): number => {
+      const currentElapsed = overrideElapsed ?? elapsedSeconds;
+      const delta = currentElapsed - committedElapsedRef.current;
+      if (delta <= 0) return 0;
+
+      committedElapsedRef.current = currentElapsed;
+      setCommittedElapsed(currentElapsed);
+      const targetCard = linkedTimerCardId
+        ? cards.find((c) => c.id === linkedTimerCardId) || null
+        : null;
+      const modeToLog = timerMode;
+      const nowIso = new Date().toISOString();
+
+      if (targetCard) {
+        setCards((prev) =>
+          prev.map((c) =>
+            c.id === targetCard.id
+              ? { ...c, trackedSeconds: (c.trackedSeconds || 0) + delta }
+              : c
+          )
+        );
+      }
+
+      setSessionLogs((prev) => {
+        const existingLogId = activeTimerLogIdRef.current;
+        const expectedCardId = targetCard?.id;
+        if (existingLogId) {
+          const idx = prev.findIndex((l) => l.id === existingLogId);
+          if (
+            idx !== -1 &&
+            prev[idx].cardId === expectedCardId &&
+            prev[idx].mode === modeToLog
+          ) {
+            const updated = [...prev];
+            updated[idx] = {
+              ...updated[idx],
+              durationSeconds: updated[idx].durationSeconds + delta,
+              timestamp: nowIso,
+            };
+            return updated;
+          }
+        }
+
+        const newId = `log-timer-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        activeTimerLogIdRef.current = newId;
+        const entry: StudySessionLog = {
+          id: newId,
+          date: targetCard ? targetCard.date : todayIso,
+          cardId: expectedCardId,
+          subject: targetCard ? targetCard.subject : 'personalizada',
+          title: targetCard
+            ? targetCard.title || targetCard.kindLabel
+            : 'Sessão avulsa',
+          durationSeconds: delta,
+          mode: modeToLog,
+          timestamp: nowIso,
+        };
+        return [entry, ...prev];
+      });
+
+      return delta;
+    },
+    [elapsedSeconds, linkedTimerCardId, cards, timerMode, todayIso, setCards, setSessionLogs]
+  );
+
+  const [timerSessionEpoch, setTimerSessionEpoch] = useState(0);
+  const elapsedSecondsRef = useRef(0);
+  elapsedSecondsRef.current = elapsedSeconds;
+  const continuousStudySecondsRef = useRef(0);
+  continuousStudySecondsRef.current = continuousStudySeconds;
+  const breakSecondsRemainingRef = useRef(ACTIVE_BREAK_DURATION_SECONDS);
+  breakSecondsRemainingRef.current = breakSecondsRemaining;
+
+  const resetTimerSessionState = useCallback(() => {
+    setTimerRunning(false);
+    setElapsedSeconds(0);
+    elapsedSecondsRef.current = 0;
+    committedElapsedRef.current = 0;
+    setCommittedElapsed(0);
+    activeTimerLogIdRef.current = null;
+    setContinuousStudySeconds(0);
+    continuousStudySecondsRef.current = 0;
+    setActiveBreakSuggested(false);
+    setIsBreakActive(false);
+    setBreakRunning(false);
+    setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    breakSecondsRemainingRef.current = ACTIVE_BREAK_DURATION_SECONDS;
+    setTimerSessionEpoch((e) => e + 1);
+    exitImmersiveMode();
+  }, []);
+
   useEffect(() => {
     if (!timerRunning) return;
-    const interval = window.setInterval(() => {
-      setElapsedSeconds((prev) => {
-        if (timerMode !== 'stopwatch' && targetSeconds > 0 && prev >= targetSeconds) {
-          return targetSeconds;
-        }
-        return prev + 1;
-      });
-      if (activeBreakEnabled && !activeBreakSuggested && !isBreakActive) {
-        setContinuousStudySeconds((prev) => prev + 1);
+    const startedAt = Date.now();
+    const baseElapsed = elapsedSecondsRef.current;
+    const baseContinuous = continuousStudySecondsRef.current;
+    const countContinuous = activeBreakEnabled && !activeBreakSuggested && !isBreakActive;
+
+    const syncNow = () => {
+      const wallDelta = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      const nextElapsed =
+        timerMode !== 'stopwatch' && targetSeconds > 0
+          ? Math.min(targetSeconds, baseElapsed + wallDelta)
+          : baseElapsed + wallDelta;
+      setElapsedSeconds(nextElapsed);
+      if (countContinuous) {
+        setContinuousStudySeconds(baseContinuous + wallDelta);
       }
-    }, 1000);
-    return () => window.clearInterval(interval);
+    };
+
+    const interval = window.setInterval(syncNow, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncNow();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [
     timerRunning,
     timerMode,
@@ -501,6 +613,8 @@ export default function App() {
     activeBreakEnabled,
     activeBreakSuggested,
     isBreakActive,
+    linkedTimerCardId,
+    timerSessionEpoch,
   ]);
 
   useEffect(() => {
@@ -510,11 +624,16 @@ export default function App() {
       targetSeconds > 0 &&
       elapsedSeconds >= targetSeconds
     ) {
+      const delta = commitTimerElapsed(elapsedSeconds);
       setTimerRunning(false);
       playTimerChime();
-      showToast('Tempo do cronômetro concluído!');
+      showToast(
+        delta > 0
+          ? `Tempo do cronômetro concluído! (+${formatHoursMinutes(delta)} salvos)`
+          : 'Tempo do cronômetro concluído!'
+      );
     }
-  }, [timerRunning, timerMode, targetSeconds, elapsedSeconds, showToast]);
+  }, [timerRunning, timerMode, targetSeconds, elapsedSeconds, commitTimerElapsed, showToast]);
 
   // Suggest 5-minute active break after 50 minutes of continuous study
   useEffect(() => {
@@ -542,11 +661,26 @@ export default function App() {
   // 5-minute Active Break countdown
   useEffect(() => {
     if (!isBreakActive || !breakRunning) return;
-    const interval = window.setInterval(() => {
-      setBreakSecondsRemaining((prev) => Math.max(0, prev - 1));
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [isBreakActive, breakRunning]);
+    const startedAt = Date.now();
+    const baseRemaining = breakSecondsRemainingRef.current;
+
+    const syncBreak = () => {
+      const wallDelta = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
+      setBreakSecondsRemaining(Math.max(0, baseRemaining - wallDelta));
+    };
+
+    const interval = window.setInterval(syncBreak, 1000);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncBreak();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [isBreakActive, breakRunning, timerSessionEpoch]);
 
   useEffect(() => {
     if (isBreakActive && breakRunning && breakSecondsRemaining <= 0) {
@@ -561,10 +695,13 @@ export default function App() {
   }, [isBreakActive, breakRunning, breakSecondsRemaining, showToast]);
 
   const handleStartActiveBreak = () => {
+    commitTimerElapsed();
     setTimerRunning(false);
     setActiveBreakSuggested(false);
     setContinuousStudySeconds(0);
+    continuousStudySecondsRef.current = 0;
     setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    breakSecondsRemainingRef.current = ACTIVE_BREAK_DURATION_SECONDS;
     setIsBreakActive(true);
     setBreakRunning(true);
     setTimerOpen(true);
@@ -573,13 +710,16 @@ export default function App() {
   const handleDismissBreakSuggestion = () => {
     setActiveBreakSuggested(false);
     setContinuousStudySeconds(0);
+    continuousStudySecondsRef.current = 0;
   };
 
   const handleFinishActiveBreak = (resumeStudy: boolean) => {
     setBreakRunning(false);
     setIsBreakActive(false);
     setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    breakSecondsRemainingRef.current = ACTIVE_BREAK_DURATION_SECONDS;
     setContinuousStudySeconds(0);
+    continuousStudySecondsRef.current = 0;
     setActiveBreakSuggested(false);
     if (resumeStudy) {
       if (timerMode !== 'stopwatch' && targetSeconds > 0 && elapsedSeconds >= targetSeconds) {
@@ -606,17 +746,33 @@ export default function App() {
     };
   }, []);
 
-  const hasTimerInProgress = timerRunning || elapsedSeconds > 0 || isBreakActive;
+  const isCycleCompleted =
+    !timerRunning &&
+    timerMode !== 'stopwatch' &&
+    targetSeconds > 0 &&
+    elapsedSeconds >= targetSeconds &&
+    committedElapsed >= elapsedSeconds;
+
+  const hasTimerInProgress =
+    (timerRunning || elapsedSeconds > 0 || isBreakActive) && !isCycleCompleted;
 
   const startFreshCardTimer = (card: StudyCard) => {
+    commitTimerElapsed();
+    committedElapsedRef.current = 0;
+    setCommittedElapsed(0);
+    activeTimerLogIdRef.current = null;
     setLinkedTimerCardId(card.id);
     setTimerMode('stopwatch');
     setElapsedSeconds(0);
+    elapsedSecondsRef.current = 0;
     setContinuousStudySeconds(0);
+    continuousStudySecondsRef.current = 0;
     setActiveBreakSuggested(false);
     setIsBreakActive(false);
     setBreakRunning(false);
     setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
+    breakSecondsRemainingRef.current = ACTIVE_BREAK_DURATION_SECONDS;
+    setTimerSessionEpoch((e) => e + 1);
     setTimerRunning(true);
     setTimerOpen(true);
     enterImmersiveMode();
@@ -1284,6 +1440,11 @@ export default function App() {
         prev.map((c) => (c.id === id ? { ...c, completed: false } : c))
       );
     } else {
+      if (linkedTimerCardId === id && hasTimerInProgress) {
+        commitTimerElapsed();
+        resetTimerSessionState();
+        setLinkedTimerCardId(null);
+      }
       setCompletingCardId(id);
     }
   };
@@ -1658,7 +1819,10 @@ export default function App() {
   const handleDeleteCard = (id: string) => {
     setCards((prev) => prev.filter((c) => c.id !== id));
     setSessionLogs((prev) => prev.filter((l) => l.cardId !== id));
-    if (linkedTimerCardId === id) setLinkedTimerCardId(null);
+    if (linkedTimerCardId === id) {
+      resetTimerSessionState();
+      setLinkedTimerCardId(null);
+    }
     showToast('Tarefa removida.');
   };
 
@@ -1741,20 +1905,22 @@ export default function App() {
       setSelectedAnalyticsDiscipline(null);
       setExampleBannerDismissed(false);
       setLinkedTimerCardId(null);
-      setTimerRunning(false);
+      resetTimerSessionState();
     },
-    [todayIso]
+    [todayIso, resetTimerSessionState]
   );
 
   const handleSelectSchedule = (id: string) => {
     const target = schedulesState.schedules.find((s) => s.id === id);
     if (!target) return;
+    commitTimerElapsed();
     setSchedulesState((prev) => ({ ...prev, activeScheduleId: id }));
     selectBestWeekForSchedule(target);
     showToast(`Cronograma “${target.title}” aberto.`);
   };
 
   const handleCreateBlankSchedule = (title: string, anchorDate: string) => {
+    commitTimerElapsed();
     const nextSched = createBlankSchedule(title, anchorDate);
     setSchedulesState((prev) => ({
       schedules: [...prev.schedules, nextSched],
@@ -1765,6 +1931,7 @@ export default function App() {
   };
 
   const handleCreateFromExample = (title: string) => {
+    commitTimerElapsed();
     const nextSched = createExampleGuideSchedule(title);
     setSchedulesState((prev) => ({
       schedules: [...prev.schedules, nextSched],
@@ -1777,6 +1944,7 @@ export default function App() {
   const handleDuplicateSchedule = (id: string) => {
     const source = schedulesState.schedules.find((s) => s.id === id);
     if (!source) return;
+    commitTimerElapsed();
     const now = new Date().toISOString();
     const copy: StudySchedule = {
       ...source,
@@ -1833,6 +2001,7 @@ export default function App() {
     cards: StudyCard[];
   }) => {
     if (payload.destination === 'new') {
+      commitTimerElapsed();
       const now = new Date().toISOString();
       const sortedDates = [...payload.cards].map((c) => c.date).sort();
       const newSchedule: StudySchedule = {
@@ -2240,46 +2409,78 @@ export default function App() {
         onClose={() => setTimerOpen(false)}
         mode={timerMode}
         onChangeMode={(m) => {
+          commitTimerElapsed();
           setTimerRunning(false);
           setElapsedSeconds(0);
+          committedElapsedRef.current = 0;
+          setCommittedElapsed(0);
+          activeTimerLogIdRef.current = null;
           setTimerMode(m);
         }}
         isRunning={timerRunning}
         elapsedSeconds={elapsedSeconds}
+        unsavedSeconds={Math.max(0, elapsedSeconds - committedElapsed)}
         targetSeconds={targetSeconds}
         pomodoroMinutes={pomodoroMinutes}
         onChangePomodoroMinutes={(mins) => {
+          commitTimerElapsed();
           setPomodoroMinutes(mins);
           setElapsedSeconds(0);
+          committedElapsedRef.current = 0;
+          setCommittedElapsed(0);
+          activeTimerLogIdRef.current = null;
         }}
         countdownSeconds={countdownSeconds}
         onChangeCountdownSeconds={(secs) => {
+          commitTimerElapsed();
           setCountdownSeconds(secs);
           setElapsedSeconds(0);
+          committedElapsedRef.current = 0;
+          setCommittedElapsed(0);
+          activeTimerLogIdRef.current = null;
         }}
         linkedCard={linkedTimerCard}
         availableCards={currentWeekCards.filter((c) => c.kind !== 'folga')}
-        onSelectCard={setLinkedTimerCardId}
-        onToggleRun={() => {
-          setTimerRunning((r) => {
-            const next = !r;
-            if (next) {
-              enterImmersiveMode();
-            } else {
-              exitImmersiveMode();
+        onSelectCard={(nextId) => {
+          if (nextId !== linkedTimerCardId) {
+            if (committedElapsedRef.current > 0) {
+              activeTimerLogIdRef.current = null;
             }
-            return next;
-          });
+            setLinkedTimerCardId(nextId);
+          }
+        }}
+        onToggleRun={() => {
+          if (timerRunning) {
+            setTimerRunning(false);
+            exitImmersiveMode();
+          } else {
+            if (isCycleCompleted) {
+              setElapsedSeconds(0);
+              elapsedSecondsRef.current = 0;
+              committedElapsedRef.current = 0;
+              setCommittedElapsed(0);
+              activeTimerLogIdRef.current = null;
+              setTimerSessionEpoch((e) => e + 1);
+            }
+            setTimerRunning(true);
+            enterImmersiveMode();
+          }
+        }}
+        onSaveSession={() => {
+          const delta = commitTimerElapsed();
+          resetTimerSessionState();
+          setTimerOpen(false);
+          if (delta > 0) {
+            const savedLabel = formatHoursMinutes(delta);
+            showToast(
+              linkedTimerCard
+                ? `Tempo salvo no card (+${savedLabel})!`
+                : `Tempo salvo em Desempenho (+${savedLabel})!`
+            );
+          }
         }}
         onReset={() => {
-          setTimerRunning(false);
-          setElapsedSeconds(0);
-          setContinuousStudySeconds(0);
-          setActiveBreakSuggested(false);
-          setIsBreakActive(false);
-          setBreakRunning(false);
-          setBreakSecondsRemaining(ACTIVE_BREAK_DURATION_SECONDS);
-          exitImmersiveMode();
+          resetTimerSessionState();
         }}
         activeBreakEnabled={activeBreakEnabled}
         onToggleActiveBreakEnabled={(enabled) => {
@@ -2307,6 +2508,14 @@ export default function App() {
         elapsedSeconds={elapsedSeconds}
         timerRunning={timerRunning}
         onCancel={() => setPendingTimerSwitchCard(null)}
+        onResumeCurrent={() => {
+          setPendingTimerSwitchCard(null);
+          if (!isBreakActive) {
+            setTimerRunning(true);
+          }
+          setTimerOpen(true);
+          enterImmersiveMode();
+        }}
         onConfirmSwitch={() => {
           if (pendingTimerSwitchCard) {
             startFreshCardTimer(pendingTimerSwitchCard);
@@ -2490,7 +2699,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border-slate-700 dark:bg-slate-800"
+          className="fixed bottom-5 right-5 z-[110] flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-900 px-4 py-2.5 text-xs font-medium text-white shadow-lg dark:border-slate-700 dark:bg-slate-800"
         >
           <span>{toastMessage}</span>
           {toastWithUndo && canUndoRecalculation && (

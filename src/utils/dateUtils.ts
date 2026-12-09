@@ -160,6 +160,9 @@ export function formatDuration(seconds: number): string {
 }
 
 export function formatHoursMinutes(seconds: number): string {
+  if (seconds > 0 && seconds < 60) {
+    return `${Math.max(1, Math.round(seconds))}s`;
+  }
   const totalMins = Math.round(seconds / 60);
   const hrs = Math.floor(totalMins / 60);
   const mins = totalMins % 60;

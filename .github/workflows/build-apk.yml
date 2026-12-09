@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -24,6 +27,9 @@ jobs:
           java-version: '21'
 
       - name: Instalar dependências e gerar build web e HTML único
+        env:
+          VITE_APP_VERSION: "1.0.${{ github.run_number }}"
+          VITE_GITHUB_REPO: "${{ github.repository }}"
         run: |
           npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
@@ -224,20 +230,32 @@ jobs:
               ].join('\n');
               fs.writeFileSync(mainActivityPath, patched);
             }
+
+            const buildGradlePath = path.join('android', 'app', 'build.gradle');
+            if (fs.existsSync(buildGradlePath)) {
+              const runNum = process.env.GITHUB_RUN_NUMBER || '1';
+              let gradle = fs.readFileSync(buildGradlePath, 'utf8');
+              gradle = gradle
+                .replace(/versionCode\s+\d+/, `versionCode ${runNum}`)
+                .replace(/versionName\s+"[^"]+"/, `versionName "1.0.${runNum}"`);
+              fs.writeFileSync(buildGradlePath, gradle);
+            }
           }
           main().catch((e) => { console.error(e); process.exit(1); });
           EOF
           npx @capacitor/assets generate --android --iconBackgroundColor '#213664' --iconBackgroundColorDark '#213664' --splashBackgroundColor '#F8FAFC' --splashBackgroundColorDark '#0F172A'
           npx cap sync android
 
-      - name: Cache do Gradle
+      - name: Cache do Gradle e chave debug Android
         uses: actions/cache@v4
         with:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('package.json', '.github/workflows/build-apk.yml') }}
+            ~/.android/debug.keystore
+          key: ${{ runner.os }}-gradle-ks-${{ hashFiles('package.json', '.github/workflows/build-apk.yml') }}
           restore-keys: |
+            ${{ runner.os }}-gradle-ks-
             ${{ runner.os }}-gradle-
 
       - name: Aceitar licenças Android SDK e compilar APK
@@ -293,3 +311,18 @@ jobs:
         with:
           name: AgendaAtiva-html
           path: dist-html/AgendaAtiva.html
+
+      - name: Publicar atualização do APK (GitHub Release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          TAG="v1.0.${RUN_NUM}"
+          cp android/app/build/outputs/apk/debug/app-debug.apk AgendaAtiva.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" AgendaAtiva.apk dist-html/AgendaAtiva.html --clobber
+          else
+            gh release create "$TAG" AgendaAtiva.apk dist-html/AgendaAtiva.html \
+              --title "AgendaAtiva ${TAG}" \
+              --notes "Nova atualização do AgendaAtiva (${TAG}). Seus dados na nuvem são mantidos ao atualizar."
+          fi

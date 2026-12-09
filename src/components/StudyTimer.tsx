@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Coffee, Minimize2, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
+import { Check, Coffee, Minimize2, Pause, Play, RotateCcw, Sparkles, X } from 'lucide-react';
 import { StudyCard } from '../types/schedule';
 import { formatDuration } from '../utils/dateUtils';
 
@@ -12,6 +12,7 @@ interface StudyTimerProps {
   onChangeMode: (m: TimerMode) => void;
   isRunning: boolean;
   elapsedSeconds: number;
+  unsavedSeconds: number;
   targetSeconds: number;
   pomodoroMinutes: number;
   onChangePomodoroMinutes: (mins: number) => void;
@@ -21,6 +22,7 @@ interface StudyTimerProps {
   availableCards: StudyCard[];
   onSelectCard: (cardId: string | null) => void;
   onToggleRun: () => void;
+  onSaveSession: () => void;
   onReset: () => void;
   activeBreakEnabled: boolean;
   onToggleActiveBreakEnabled: (enabled: boolean) => void;
@@ -68,6 +70,7 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
   onChangeMode,
   isRunning,
   elapsedSeconds,
+  unsavedSeconds,
   targetSeconds,
   pomodoroMinutes,
   onChangePomodoroMinutes,
@@ -77,6 +80,7 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
   availableCards,
   onSelectCard,
   onToggleRun,
+  onSaveSession,
   onReset,
   activeBreakEnabled,
   onToggleActiveBreakEnabled,
@@ -551,6 +555,39 @@ export const StudyTimer: React.FC<StudyTimerProps> = ({
               </div>
             )}
           </div>
+
+          {/* Prompt to save paused time */}
+          {elapsedSeconds > 0 && unsavedSeconds > 0 && (
+            <div className="rounded-xl border border-emerald-300 bg-emerald-50/90 p-3.5 dark:border-emerald-800/80 dark:bg-emerald-950/40">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-emerald-950 dark:text-emerald-100">
+                    Deseja salvar {formatDuration(unsavedSeconds)}?
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-emerald-800/90 dark:text-emerald-200/85">
+                    {linkedCard
+                      ? `Será somado em “${linkedCard.title || linkedCard.kindLabel}” e em Desempenho.`
+                      : 'Será registrado em Desempenho (Sessão avulsa).'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSaveSession}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 cursor-pointer"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Salvar tempo</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {elapsedSeconds > 0 && unsavedSeconds === 0 && (
+            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-xs font-medium text-emerald-800 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-300">
+              <Check className="h-4 w-4 shrink-0" />
+              <span>Tempo deste ciclo já salvo automaticamente.</span>
+            </div>
+          )}
 
           {/* Linked Card Selector */}
           <div>

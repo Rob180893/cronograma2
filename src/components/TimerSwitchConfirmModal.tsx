@@ -10,6 +10,7 @@ interface TimerSwitchConfirmModalProps {
   elapsedSeconds: number;
   timerRunning: boolean;
   onCancel: () => void;
+  onResumeCurrent: () => void;
   onConfirmSwitch: () => void;
 }
 
@@ -33,6 +34,7 @@ export const TimerSwitchConfirmModal: React.FC<TimerSwitchConfirmModalProps> = (
   elapsedSeconds,
   timerRunning,
   onCancel,
+  onResumeCurrent,
   onConfirmSwitch,
 }) => {
   if (!isOpen || !nextCard) return null;
@@ -129,10 +131,11 @@ export const TimerSwitchConfirmModal: React.FC<TimerSwitchConfirmModalProps> = (
         <div className="flex shrink-0 items-center justify-end gap-2 border-t border-slate-200 bg-slate-50/70 px-4 py-3 sm:px-5 dark:border-slate-800 dark:bg-slate-900">
           <button
             type="button"
-            onClick={onCancel}
-            className="inline-flex h-9 items-center justify-center rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+            onClick={onResumeCurrent}
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
-            Manter atual
+            <Play className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Continuar atual</span>
           </button>
           <button
             type="button"
@@ -140,7 +143,7 @@ export const TimerSwitchConfirmModal: React.FC<TimerSwitchConfirmModalProps> = (
             className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white hover:bg-emerald-700 dark:bg-emerald-500 dark:hover:bg-emerald-600 whitespace-nowrap cursor-pointer"
           >
             <Play className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-            <span>Encerrar e iniciar novo</span>
+            <span>{elapsedSeconds > 0 ? 'Salvar atual e iniciar novo' : 'Encerrar e iniciar novo'}</span>
           </button>
         </div>
       </div>
